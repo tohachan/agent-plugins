@@ -19,6 +19,7 @@ The nearest profile between each affected file and its workspace root owns that 
 | Profile field | Contract |
 | --- | --- |
 | `version` | Use the integer `1`. |
+| `technologies` | Optional library bindings such as `{"view":"react","query":"tanstack-query"}` or `{"view":"vue"}`. Use `settings.state.library` when the project has a shared client store. |
 | `modules` | Unique IDs select the applicable policy. An empty array selects no modules. Installing a skill does not enable its module. |
 | `settings` | Optional bindings for people and agents, such as routes, locale sources, schema and generated paths, build outputs and budgets. The local test harness supplies these values to the relevant runtime checks. |
 | `checks` | Optional executable adapter configuration. Layer names run from lowest to highest; paths such as `uiDir` are relative to `sourceDir`, while aliases, generated outputs and ignore globs are relative to the profile root. Match control mappings to the consumer's available components. |
@@ -53,6 +54,8 @@ node --test plugins/fe-architecture/profiles/profile.test.mjs
 | `operations` | Pinned runtime and lockfile, development and production entry points, local and CI gates. |
 
 For a localized SPA, enable `routes` and `i18n` and test client navigation and locale changes. For single-language SSR, enable `routes` and `ssr` and check server HTML, hydration and request isolation in that language. Enabling all three adds parallel locale requests, localized server metadata and persistence through navigation and reload. The `api` module can cover a handwritten service without `codegen`. A project with no shared store, catalog or router can leave those modules out. Select `workflow` only if the team wants the seven delivery procedures.
+
+With an explicit `technologies` object, `view: "react"` selects hook checks independently of `ui` and the React JSX accessibility rules when `ui` is active. An explicit `checks.reactHooks` switch wins. Other view libraries can use the JS/TS checks alongside their own template and accessibility adapters. `query: "rtk-query"` enables the RTK endpoint-builder type convention when the API module checks TypeScript; `"tanstack-query"` keeps the shared TypeScript service checks and uses project tests to exercise query keys and cache updates. Existing profiles without `technologies` keep their previous lint defaults. Library identifiers use lowercase names; other names select the common checks.
 
 The full profile enables four optional policies for skill-guided implementation and review. Set a field to `true` to apply it when its module is active. When a field is absent or false, follow the project’s established convention for that decision.
 

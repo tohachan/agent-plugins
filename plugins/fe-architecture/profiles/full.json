@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "technologies": {"view": "react", "query": "rtk-query"},
   "modules": [
     "architecture",
     "typescript",

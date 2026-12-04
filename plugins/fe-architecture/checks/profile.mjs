@@ -59,7 +59,12 @@ export function resolveChecks(profile, projectRoot) {
     for (const layer of checks[name]) if (!checks.layers.includes(layer)) throw new Error(name + ' contains unknown layer ' + layer);
   }
   boolean(checks.checkClasses, 'checkClasses');
-  checks.reactHooks = options.reactHooks ?? profile.modules.includes('ui');
+  // Profiles written before technology bindings used UI to select React integrations.
+  const legacy = profile.technologies === undefined;
+  const react = legacy ? profile.modules.includes('ui') : profile.technologies.view === 'react';
+  checks.reactHooks = options.reactHooks ?? react;
+  checks.jsxAccessibility = react;
+  checks.rtkQuery = legacy || profile.technologies.query === 'rtk-query';
   boolean(checks.reactHooks, 'reactHooks');
   checks.specSuffixes = options.specSuffixes ?? (profile.modules.includes('typescript') ? defaults.specSuffixes : ['.spec.js', '.spec.jsx']);
   strings(checks.specSuffixes, 'specSuffixes');

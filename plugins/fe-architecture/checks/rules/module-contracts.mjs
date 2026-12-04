@@ -102,6 +102,7 @@ export const apiContracts = {
         }
       },
       CallExpression(node) {
+        if (!context.settings.feArchitecture.rtkQuery) return;
         const method = node.callee.property?.name;
         if (!['query', 'mutation', 'infiniteQuery'].includes(method) || !isEndpointBuilder(context, node.callee)) return;
         const expected = method === 'infiniteQuery' ? 3 : 2;
