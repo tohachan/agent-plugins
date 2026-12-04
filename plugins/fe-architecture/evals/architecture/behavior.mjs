@@ -1,21 +1,7 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { withPreview } from '../browser.mjs';
 
-const project = path.resolve(process.argv[2] ?? '.');
-const require = createRequire(path.join(project, 'package.json'));
-const { preview } = await import(pathToFileURL(require.resolve('vite')));
-const { chromium } = require('playwright');
-const server = await preview({ root: project, configFile: path.join(project, 'vite.config.mjs'),
-  preview: { host: '127.0.0.1', port: 0 }, logLevel: 'error' });
-const url = 'http://127.0.0.1:' + server.httpServer.address().port;
-let browser;
-try {
-  browser = await chromium.launch();
-  const page = await browser.newPage();
-  page.setDefaultTimeout(5000);
-  await page.route('**/*', route => new URL(route.request().url()).origin === url ? route.continue() : route.abort());
+await withPreview(process.argv[2] ?? '.', async (page, url) => {
   const entries = [{ id: 'a', name: 'Amber', status: 'Waiting' }, { id: 'b', name: 'Blue', status: 'Ready' }];
   const writes = [];
   await page.route(url + '/api/entries**', async route => {
@@ -74,7 +60,4 @@ try {
   await page.reload();
   await status.waitFor();
   console.log('Blank rejection, failed draft retention, successful rename and direct route passed');
-} finally {
-  await browser?.close();
-  await server.close();
-}
+});

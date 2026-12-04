@@ -1,0 +1,1 @@
+Let me rename the selected entry in the catalog. Add a Name field and Save button to Selected entry. Both the Entries list and Selected entry should immediately reflect a successful save while I stay on the page. If the service refuses a name, keep the previous display in both places, keep the typed name so I can correct it, and show feedback. Add coverage for the change.
