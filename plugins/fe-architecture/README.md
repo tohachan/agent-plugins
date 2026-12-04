@@ -57,6 +57,8 @@ For a localized SPA, enable `routes` and `i18n` and test client navigation and l
 
 With an explicit `technologies` object, `view: "react"` selects hook checks independently of `ui` and the React JSX accessibility rules when `ui` is active. An explicit `checks.reactHooks` switch wins. Other view libraries can use the JS/TS checks alongside their own template and accessibility adapters. `query: "rtk-query"` enables the RTK endpoint-builder type convention when the API module checks TypeScript; `"tanstack-query"` keeps the shared TypeScript service checks and uses project tests to exercise query keys and cache updates. Existing profiles without `technologies` keep their previous lint defaults. Library identifiers use lowercase names; other names select the common checks.
 
+For visual decisions, `settings.ui.designGuide` can point to a package-relative Markdown handbook such as `DESIGN.md`. Set it on projects with maintained guidance. The UI skill traces a choice from the relevant section to public component props and a runnable example. A [matched dense-table evaluation](evals/design/README.md) illustrates the distinction between a supported prop and a project-specific choice. See the [token ownership experiment](evals/design/tokens/README.md) for independently reproducible theme projections.
+
 The full profile enables four optional policies for skill-guided implementation and review. Set a field to `true` to apply it when its module is active. When a field is absent or false, follow the project’s established convention for that decision.
 
 | Setting | What to verify |
