@@ -38,6 +38,8 @@ The `generated` and `ignores` lists replace their defaults and exclude matching 
 
 ## Staged-file lint
 
+The [edit-hook comparison](../evals/edit-hooks/README.md) includes measured Codex and Claude Code events, staged failures and a clean-checkout control.
+
 Use the application’s effective ESLint config in a pre-commit command. From the application root run `node tooling/fe-architecture/checks/staged.mjs`. The optional first argument selects the application directory and the optional second selects the workspace that owns ESLint. The command reads staged JS, JSX, TS and TSX (including module extensions) from the Git index, skips ignored paths, scopes a workspace run to that application's subtree and fails on warnings or errors. ESLint configuration and companion files such as colocated specs are read from the working tree.
 
 ## Platform checks
