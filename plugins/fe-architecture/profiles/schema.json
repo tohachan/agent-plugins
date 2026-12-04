@@ -60,6 +60,7 @@
         "ui": {
           "type": "object",
           "properties": {
+            "designGuide": {"type": "string", "minLength": 1},
             "variantHelper": {"type": "string", "minLength": 1},
             "iconLibrary": {"type": "string", "minLength": 1},
             "formOwnsDraft": {"type": "boolean"},

@@ -24,6 +24,7 @@ export function agentPolicy(profile) {
   const activeSkills = Object.keys(skills).filter(name => skills[name].some(module => modules.has(module)));
   if (activeSkills.length) lines.push('Apply the relevant installed skills during ordinary edits and reviews: ' +
     activeSkills.map(skill => '`fe-architecture:' + skill + '`').join(', ') + '.');
+  if (modules.has('ui') && profile.settings?.ui?.designGuide) lines.push('Read the relevant section of the design guide at ' + profile.settings.ui.designGuide + ' before changing visual choices.');
   if (modules.has('ui')) lines.push('Use the matching shared UI primitive through its public entry whenever its behavior and accessibility fit.');
   if (modules.has('workflow')) lines.push('For a requested delivery stage use its fe-architecture skill: specify, clarify, plan, tasks, analyze, implement or constitution.');
   if (modules.has('operations')) lines.push('Use the configured runtime, lockfile and verification commands.');

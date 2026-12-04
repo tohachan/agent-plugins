@@ -34,6 +34,11 @@ function boolean(value, label) {
 export function resolveChecks(profile, projectRoot) {
   validateProfileShape(profile);
   if (typeof projectRoot !== 'string' || !path.isAbsolute(projectRoot)) throw new Error('Pass an absolute projectRoot');
+  const guide = profile.settings?.ui?.designGuide;
+  if (guide !== undefined) {
+    directory(guide, 'settings.ui.designGuide');
+    if (!/\.md$/i.test(guide) || /[\x00-\x1f:#]/.test(guide)) throw new Error('settings.ui.designGuide must name a project-relative Markdown file');
+  }
   const entry = profile.settings?.architecture?.publicEntry ?? 'index.ts';
   if (!/^[A-Za-z0-9_-]+(?:\.[cm]?[jt]sx?)?$/.test(entry)) throw new Error('publicEntry must name a single JS or TS entry module');
   const entryStem = entry.replace(/\.[cm]?[jt]sx?$/, '');

@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "modules": ["ui", "tokens"],
+  "technologies": {"view": "dom"},
+  "settings": {"tokens": {"themeFile": "theme.css"}},
+  "checks": {"uiDir": "ui"}
+}
