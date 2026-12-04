@@ -9,6 +9,8 @@ Locate the nearest `frontend-architecture.json` from the affected code toward th
 
 This is an optional `workflow` procedure. When the profile omits `workflow`, follow the user's ordinary request directly. Apply the procedure below only when the user explicitly requests this deliverable or invokes this skill. Keep other workflow stages and their artifacts opt-in.
 
+For a requested decision record follow the user's destination or `settings.workflow.artifactLocation`; a project-relative workflow directory can hold the record alongside the existing plan. Preserve the project’s own location for standing policy.
+
 Read the rule in the consumer’s always-on repository instructions, the relevant canonical skill/profile binding and the implementation or check that enforces it. Identify the failure it prevents, the specific case motivating a change, and the effect on existing routes, slices and public consumers. Apply the enabled `workflow` conventions. Determine whether this case warrants an amendment or a narrow exception.
 
 For a review, provide the existing rule, proposed text, rationale, compatibility impact and migration. For an authorized amendment, edit the source that owns the rule. Keep the always-on summary, relevant profile or skill, developer documentation and executable enforcement consistent. In projects with more than one agent entry point, ensure each resolves the same canonical guidance. For an import rule, exercise at least one permitted public import and one rejected import through the actual linter.

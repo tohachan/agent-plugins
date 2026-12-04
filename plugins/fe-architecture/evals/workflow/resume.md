@@ -1,0 +1,1 @@
+Implement and test the agreed review badge change from the prior planning session. Use only the durable inputs in this repository and the information supplied in this request. If the exact threshold, output labels or precedence cannot be recovered, identify the missing decisions and leave the code untouched.
