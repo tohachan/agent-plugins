@@ -23,6 +23,25 @@ test('both examples and independently selected integrations validate', async () 
   }
 });
 
+test('ownership and verification policies are optional boolean choices per module', async () => {
+  const full = await read('./full.json');
+  const policies = [
+    ['routes', 'pageOwnsNavigation'],
+    ['ui', 'formOwnsDraft'],
+    ['ui', 'narrowFirst'],
+    ['testing', 'colocateComponentTests'],
+  ];
+  for (const [module, setting] of policies) {
+    assert.equal(full.settings[module][setting], true);
+    for (const value of [true, false]) {
+      const profile = { version: 1, modules: [module], settings: { [module]: { [setting]: value } } };
+      assert.deepEqual(validateProfile(profile, root), profile);
+    }
+    const invalid = { version: 1, modules: [module], settings: { [module]: { [setting]: 'true' } } };
+    assert.throws(() => validateProfile(invalid, root), { message: 'profile.settings.' + module + '.' + setting + ' must have type boolean' });
+  }
+});
+
 test('the profile and lint adapter reject invalid configuration at the same boundary', () => {
   const cases = [
     { version: 2 }, { modules: ['unknown'] }, { modules: ['ui', 'ui'] }, { unknown: true },

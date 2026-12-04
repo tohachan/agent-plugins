@@ -25,7 +25,13 @@
       "publicEntry": "index.ts"
     },
     "typescript": {"config": "tsconfig.json", "typeOnlyImports": true},
-    "ui": {"variantHelper": "cn", "iconLibrary": "lucide-react", "responsibilityReviewLines": 200},
+    "ui": {
+      "variantHelper": "cn",
+      "iconLibrary": "lucide-react",
+      "responsibilityReviewLines": 200,
+      "formOwnsDraft": true,
+      "narrowFirst": true
+    },
     "tokens": {"themeFile": "src/app/styles/root.css", "modes": ["light", "dark"]},
     "i18n": {
       "locales": ["en", "ru"],
@@ -36,6 +42,7 @@
     "routes": {
       "registry": "src/routes.ts",
       "paths": ["/", "/records"],
+      "pageOwnsNavigation": true,
       "errorRecovery": "Localized recovery link to the home page."
     },
     "ssr": {
@@ -71,6 +78,7 @@
       "unit": "Vitest",
       "service": "Node test runner on ephemeral loopback servers",
       "browser": "Playwright Chromium",
+      "colocateComponentTests": true,
       "localOnly": true
     },
     "performance": {

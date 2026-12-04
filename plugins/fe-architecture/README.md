@@ -54,6 +54,15 @@ node --test plugins/fe-architecture/profiles/profile.test.mjs
 
 For a localized SPA, enable `routes` and `i18n` and test client navigation and locale changes. For single-language SSR, enable `routes` and `ssr` and check server HTML, hydration and request isolation in that language. Enabling all three adds parallel locale requests, localized server metadata and persistence through navigation and reload. The `api` module can cover a handwritten service without `codegen`. A project with no shared store, catalog or router can leave those modules out. Select `workflow` only if the team wants the seven delivery procedures.
 
+The full profile enables four optional policies for skill-guided implementation and review. Set a field to `true` to apply it when its module is active. When a field is absent or false, follow the project’s established convention for that decision.
+
+| Setting | What to verify |
+| --- | --- |
+| `settings.routes.pageOwnsNavigation` | The page owns route parameters, cross-page destinations and route-level recovery. Reusable UI can receive a link, destination or action from its caller. |
+| `settings.ui.formOwnsDraft` | The feature shell coordinates the action and selection. Input values and transient validation stay in the form. |
+| `settings.ui.narrowFirst` | Design the narrow layout first and exercise the same action at wider widths. |
+| `settings.testing.colocateComponentTests` | Each new or changed exported form or component has a behavioral spec beside its implementation. Verify rendering or interaction through the public UI. |
+
 ## Activate ordinary edits
 
 Put a short, always-loaded policy in the consumer's root `AGENTS.md`. Adapt the following to the enabled modules. Use `@AGENTS.md` in its root `CLAUDE.md` to share the same policy in Claude Code. Mark given commands in the profile and keep CI in sync.

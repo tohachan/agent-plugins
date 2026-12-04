@@ -54,6 +54,8 @@
           "properties": {
             "variantHelper": {"type": "string", "minLength": 1},
             "iconLibrary": {"type": "string", "minLength": 1},
+            "formOwnsDraft": {"type": "boolean"},
+            "narrowFirst": {"type": "boolean"},
             "responsibilityReviewLines": {"type": "integer", "minimum": 1}
           },
           "additionalProperties": false
@@ -81,6 +83,7 @@
           "properties": {
             "registry": {"type": "string", "minLength": 1},
             "paths": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+            "pageOwnsNavigation": {"type": "boolean"},
             "errorRecovery": {"type": "string", "minLength": 1}
           },
           "additionalProperties": false
@@ -144,6 +147,7 @@
             "unit": {"type": "string", "minLength": 1},
             "service": {"type": "string", "minLength": 1},
             "browser": {"type": "string", "minLength": 1},
+            "colocateComponentTests": {"type": "boolean"},
             "localOnly": {"type": "boolean"}
           },
           "additionalProperties": false
