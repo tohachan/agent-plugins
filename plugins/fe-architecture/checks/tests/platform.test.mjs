@@ -116,6 +116,10 @@ test('storybook checks public folder entries separately from implementation deta
   const index = (v, entries) => put(root, indexPath, JSON.stringify({ v, entries }));
   index(5, { [entry.id]: entry });
   assert.deepEqual(await checkStoryCoverage(profile, root, options), [file]);
+  const relativeCatalog = { ...profile, settings: { storybook: { catalog: './src/shared/ui/' } } };
+  assert.deepEqual(await checkStoryCoverage(relativeCatalog, root, options), [file]);
+  assert.deepEqual(await checkStoryCoverage(profile, root, { ...options, modules: ['./' + file] }), [file]);
+  await assert.rejects(checkStoryCoverage(profile, root, { ...options, modules: ['outside/../' + file] }), /relative to the project/);
   for (const wrong of [{ ...entry, componentPath: './src/shared/ui/other/index.tsx' }, { ...entry, importPath: './src/unrelated.stories.tsx' }]) {
     index(5, { sample: wrong });
     await assert.rejects(checkStoryCoverage(profile, root, options), /Missing a testable story/);

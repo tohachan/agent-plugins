@@ -53,7 +53,7 @@ function discoverStoryModules(projectRoot, dir, exclude) {
   const folders = new Set(publicFiles.map(file => /\/index\.(tsx|jsx)$/.test(file)
     ? path.posix.dirname(file) : file.replace(/\.(tsx|jsx)$/, '')));
   const ambiguous = files.find(file => !publicFiles.includes(file) &&
-    !folders.has(dir + '/' + path.posix.relative(dir, file).split('/')[0]));
+    !folders.has(path.posix.join(dir, path.posix.relative(dir, file).split('/')[0])));
   if (ambiguous) throw new Error('Ambiguous public component ' + ambiguous + '. Supply the catalog inventory as modules.');
   return publicFiles;
 }
@@ -66,14 +66,15 @@ function storyIndexPath(value) {
 export async function checkStoryCoverage(profile, projectRoot, { indexPath, modules } = {}) {
   const { sourceDir, uiDir, ignores, generated, fixtures } = checkSettings(profile, projectRoot, 'storybook');
   const catalog = profile.settings?.storybook;
-  const dir = catalog?.catalog ?? sourceDir + '/' + uiDir;
-  projectFile(projectRoot, dir);
+  const relativePath = value => path.relative(projectRoot, projectFile(projectRoot, value)).split(path.sep).join('/') || '.';
+  const dir = relativePath(catalog?.catalog ?? sourceDir + '/' + uiDir);
   if (!modules) {
     const other = filesMatching(projectRoot, dir + '/**/*.{vue,svelte,astro,mdx,html,hbs,handlebars,pug}', [...ignores, ...generated, ...fixtures]);
     if (other.length) throw new Error('Use a matching Storybook adapter for ' + other.join(', '));
   }
-  const found = modules ?? discoverStoryModules(projectRoot, dir, [...ignores, ...generated, ...fixtures]);
-  if (!Array.isArray(found) || !found.length) throw new Error('No public UI modules selected under ' + dir);
+  if (modules !== undefined && (!Array.isArray(modules) || !modules.length)) throw new Error('No public UI modules selected under ' + dir);
+  const found = modules?.map(relativePath) ?? discoverStoryModules(projectRoot, dir, [...ignores, ...generated, ...fixtures]);
+  if (!found.length) throw new Error('No public UI modules selected under ' + dir);
   const index = JSON.parse(await readFile(projectFile(projectRoot, indexPath ?? catalog?.index), 'utf8'));
   if (!index || (index.v !== undefined && index.v !== 5) || !index.entries ||
       typeof index.entries !== 'object' || Array.isArray(index.entries)) {
