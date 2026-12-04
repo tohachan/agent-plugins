@@ -68,7 +68,20 @@ The full profile enables four optional policies for skill-guided implementation 
 
 ## Activate ordinary edits
 
-Put a short, always-loaded policy in the consumer's root `AGENTS.md`. Adapt the following to the enabled modules. Use `@AGENTS.md` in its root `CLAUDE.md` to share the same policy in Claude Code. Mark given commands in the profile and keep CI in sync.
+To generate project instructions explicitly, run the CLI from the consumer with the path to the pinned plugin checkout. First adapt the profile's commands to that project.
+
+```sh
+plugin=./tools/agent-plugins/plugins/fe-architecture
+node "$plugin/profiles/init.mjs" --claude
+node "$plugin/profiles/init.mjs" --claude --write
+node "$plugin/profiles/init.mjs" --claude --check
+```
+
+Preview prints a Git diff. Apply creates or updates a checksummed block in `AGENTS.md` beside the nearest profile, selects skills for the enabled modules and lists the configured commands. `--claude` adds a single `@AGENTS.md` import while preserving an existing import or symlink to the same local file. Text outside the managed block stays byte-for-byte intact. The check exits 0 when current, 1 for drift and 2 for conflicting input or a command error. If someone edited a managed block, move the local guidance outside it and restore the previous generated text, or remove that entire block before regenerating. The installer only installs the plugin.
+
+Pass a package directory as the positional argument. The default lookup boundary is its containing Git checkout (the given directory outside Git); use `--workspace DIR` to supply an explicit boundary. The CLI uses Node and Git for the diff, and treats commands as data. Writers serialize in `.fe-architecture-init.lock` beside the profile. After an interrupted process, check that no initializer is running before removing a stale lock directory and retrying.
+
+For projects maintaining instructions by hand, adapt the following policy to the enabled modules. Use `@AGENTS.md` in the corresponding `CLAUDE.md` and keep the profile's commands in sync with CI.
 
 ```markdown
 Read the nearest frontend-architecture.json for each affected file. For an enabled
