@@ -9,6 +9,8 @@ Locate the nearest `frontend-architecture.json` from the affected code toward th
 
 Use each section only for an applicable active module (testing, routes, ssr, api, storybook and performance). If the profile enables none of these, continue the requested work using the consumer’s own conventions.
 
+When component-test colocation is enabled, inventory the changed exported components in the final patch, including an existing page gaining a link. Match each with its adjacent behavioral spec. A queue interaction may cover the happy path while the editor’s rejected draft and the source page’s navigation still need their own coverage.
+
 Start with a failure the change must prevent. With `testing`, extend the smallest existing public assertion that could fail for that reason. For a regression or changed contract, run that assertion against the old behavior, confirm its intended failure, and rerun it after the change. If a new interface cannot call the old version, identify the incompatibility and exercise the closest supported caller. Record the command and actual result.
 
 | Changed boundary | Evidence to collect when active |
