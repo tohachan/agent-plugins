@@ -5,6 +5,14 @@
   "properties": {
     "$schema": {"type": "string", "minLength": 1},
     "version": {"const": 1},
+    "technologies": {
+      "type": "object",
+      "properties": {
+        "view": {"type": "string", "minLength": 1},
+        "query": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": false
+    },
     "modules": {
       "type": "array",
       "items": {
@@ -52,6 +60,7 @@
         "ui": {
           "type": "object",
           "properties": {
+            "designGuide": {"type": "string", "minLength": 1},
             "variantHelper": {"type": "string", "minLength": 1},
             "iconLibrary": {"type": "string", "minLength": 1},
             "formOwnsDraft": {"type": "boolean"},

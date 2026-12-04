@@ -1,0 +1,1 @@
+In the review inbox, add a secondary action to each row that marks that item reviewed. Show the resulting status on that row and make sure the compact list is usable on a narrow screen. Use the existing project conventions. Implement the change.

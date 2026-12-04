@@ -108,3 +108,21 @@ test('JSX copy and accessible names come from localized resources', async () => 
   await check('src/features/example/ui/Card.tsx', 'const card = <section className={cn("gap-[12px]", className)} />;', ['arbitraryClass']);
   await check('src/features/example/ui/Card.tsx', 'const card = <section className="bg-muted w-[calc(100%-var(--gutter))] gap-3" />;');
 });
+
+test('token checks follow values that contribute to the JSX class list', async () => {
+  const file = 'src/features/example/ui/Panel.tsx';
+  const render = expression => 'const view = <section className={' + expression + '} />;';
+  for (const expression of [
+    '`bg-[#fff]`', '`${variant} rounded-[11px] ${state}`',
+    'active ? "bg-[#fff]" : "bg-muted"',
+    'clsx(["gap-[9px]", variant], { "text-muted": enabled })',
+    'cn({ "hover:bg-[#fff]": kind === "accent" })',
+    'cn(active && "p-[1rem]")',
+  ]) await check(file, render(expression), ['arbitraryClass']);
+  for (const expression of [
+    'kind === "bg-[#fff]" ? "bg-muted" : "bg-base"',
+    'cn({ "bg-muted": kind === "bg-[#fff]" })',
+    'cn(known.includes("bg-[#fff]") && "bg-muted")',
+    'lookup("bg-[#fff]")', '`bg-[#fff]${suffix}`', 'cn("bg-muted", className)',
+  ]) await check(file, render(expression));
+});

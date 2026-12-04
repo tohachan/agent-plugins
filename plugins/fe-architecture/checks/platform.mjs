@@ -44,25 +44,56 @@ export async function checkSliceGuides(profile, projectRoot) {
   return [...slices];
 }
 
+function discoverStoryModules(projectRoot, dir, exclude) {
+  const files = filesMatching(projectRoot, dir + '/**/*.{tsx,jsx}', exclude);
+  const publicFiles = files.filter(file => {
+    const name = path.posix.relative(dir, file);
+    return !name.includes('/') || /^[^/]+\/index\.(?:tsx|jsx)$/.test(name);
+  });
+  const folders = new Set(publicFiles.map(file => /\/index\.(tsx|jsx)$/.test(file)
+    ? path.posix.dirname(file) : file.replace(/\.(tsx|jsx)$/, '')));
+  const ambiguous = files.find(file => !publicFiles.includes(file) &&
+    !folders.has(path.posix.join(dir, path.posix.relative(dir, file).split('/')[0])));
+  if (ambiguous) throw new Error('Ambiguous public component ' + ambiguous + '. Supply the catalog inventory as modules.');
+  return publicFiles;
+}
+
+function storyIndexPath(value) {
+  if (typeof value !== 'string') return undefined;
+  return path.posix.normalize(value.replaceAll('\\', '/'));
+}
+
 export async function checkStoryCoverage(profile, projectRoot, { indexPath, modules } = {}) {
   const { sourceDir, uiDir, ignores, generated, fixtures } = checkSettings(profile, projectRoot, 'storybook');
   const catalog = profile.settings?.storybook;
-  const dir = catalog?.catalog ?? sourceDir + '/' + uiDir;
-  projectFile(projectRoot, dir);
+  const relativePath = value => path.relative(projectRoot, projectFile(projectRoot, value)).split(path.sep).join('/') || '.';
+  const dir = relativePath(catalog?.catalog ?? sourceDir + '/' + uiDir);
   if (!modules) {
     const other = filesMatching(projectRoot, dir + '/**/*.{vue,svelte,astro,mdx,html,hbs,handlebars,pug}', [...ignores, ...generated, ...fixtures]);
     if (other.length) throw new Error('Use a matching Storybook adapter for ' + other.join(', '));
   }
-  const found = modules ?? filesMatching(projectRoot, dir + '/**/*.{tsx,jsx}', [...ignores, ...generated, ...fixtures]);
-  if (!Array.isArray(found) || !found.length) throw new Error('No public UI modules selected under ' + dir);
+  if (modules !== undefined && (!Array.isArray(modules) || !modules.length)) throw new Error('No public UI modules selected under ' + dir);
+  const found = modules?.map(relativePath) ?? discoverStoryModules(projectRoot, dir, [...ignores, ...generated, ...fixtures]);
+  if (!found.length) throw new Error('No public UI modules selected under ' + dir);
   const index = JSON.parse(await readFile(projectFile(projectRoot, indexPath ?? catalog?.index), 'utf8'));
+  if (!index || (index.v !== undefined && index.v !== 5) || !index.entries ||
+      typeof index.entries !== 'object' || Array.isArray(index.entries)) {
+    throw new Error('Unsupported Storybook index. Expected v5 with an entries object.');
+  }
   const entries = Object.values(index.entries);
+  if (entries.some(entry => !entry || typeof entry.type !== 'string' || typeof entry.importPath !== 'string')) {
+    throw new Error('Unsupported Storybook index entry. Expected type and importPath.');
+  }
   for (const file of found) {
     if (!/\.(?:jsx|tsx)$/.test(file)) throw new Error('Unsupported component file ' + file);
     const story = file.replace(/\.(jsx|tsx)$/, '.stories.$1');
     for (const candidate of [file, story]) assert.ok((await stat(projectFile(projectRoot, candidate))).isFile(), candidate);
-    assert.ok(entries.some(entry => entry.type === 'story' && entry.tags?.includes('test') &&
-      entry.importPath === './' + story && entry.componentPath === './' + file), 'Missing a testable story for ' + file);
+    const stories = entries.filter(entry => entry.type === 'story' && storyIndexPath(entry.importPath) === story);
+    if (stories.length && stories.every(entry => typeof entry.componentPath !== 'string')) {
+      throw new Error('Storybook index lacks componentPath for ' + story + '. Bind the public component in the story metadata.');
+    }
+    assert.ok(stories.some(entry => Array.isArray(entry.tags) && entry.tags.includes('test') &&
+      storyIndexPath(entry.componentPath) === file), 'Missing a testable story for ' + file);
   }
   return found;
 }
@@ -82,13 +113,18 @@ function documentUrls(documents) {
   assert.ok(Array.isArray(documents) && documents.length && documents.every(doc => typeof doc?.url === 'string' &&
     doc.url.startsWith('/') && !doc.url.startsWith('//')), 'Supply a local URL path for each page');
   assert.equal(new Set(documents.map(doc => doc.url)).size, documents.length, 'Each documented page needs a distinct test URL');
+  for (const doc of documents) {
+    if (doc.status !== undefined) assert.ok(Number.isInteger(doc.status) && doc.status >= 100 && doc.status <= 599,
+      'Supply an HTTP status for ' + doc.url);
+  }
 }
 
 function routeCoverage(routes, documents) {
   documentUrls(documents);
   const registered = pageModules(routes).sort();
   assert.ok(registered.length, 'No registered page modules found');
-  assert.deepEqual(documents.map(doc => doc.module).sort(), registered, 'Coverage must match the registered page modules');
+  const pages = documents.filter(doc => (doc.status ?? 200) === 200);
+  assert.deepEqual(pages.map(doc => doc.module).sort(), registered, 'Coverage must match the registered page modules');
   return registered;
 }
 
@@ -108,13 +144,16 @@ export async function checkSsrDocuments(profile, projectRoot, { routes, document
   await Promise.all(documents.flatMap(doc => languages.map(async locale => {
     const expected = localized ? doc.metadata?.[locale] : doc.metadata;
     const label = doc.url + (localized ? ' in ' + locale : '');
-    assert.ok(typeof expected?.title === 'string' && expected.title && typeof expected.description === 'string' &&
-      expected.description, 'Missing expected metadata for ' + label);
+    const status = doc.status ?? 200;
+    assert.ok(typeof expected?.title === 'string' && expected.title, 'Missing expected title for ' + label);
+    if (status === 200 || expected.description !== undefined) {
+      assert.ok(typeof expected.description === 'string' && expected.description, 'Missing expected description for ' + label);
+    }
     const response = localized ? await load(doc.url, locale) : await load(doc.url);
-    assert.equal(response.status, 200, label);
+    assert.equal(response.status, status, label);
     if (localized) assert.equal(response.lang, locale, label);
     assert.deepEqual(response.titles, [expected.title], label);
-    assert.deepEqual(response.descriptions, [expected.description], label);
+    assert.deepEqual(response.descriptions, expected.description === undefined ? [] : [expected.description], label);
   })));
 }
 

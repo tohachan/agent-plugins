@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+- Preview, apply and check a project-owned instruction block for Codex and Claude. Existing profiles remain valid. Optional technology bindings select the React and query integrations explicitly.
+- Check computed JSX class values, product stylesheets, dictionary contracts, generated source drift, localized error documents and the public Storybook catalog.
+- Use an optional project design guide, and verify architectural choices, rendered states, query cache behavior and component usage with runnable examples.
+
 ## 0.2.0
 
 - Added optional profile settings for page-owned navigation, form-local drafts and validation, narrow-first layouts and colocated component tests. The full example enables these policies.

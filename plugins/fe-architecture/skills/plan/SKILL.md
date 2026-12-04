@@ -9,6 +9,8 @@ Locate the nearest `frontend-architecture.json` from the affected code toward th
 
 This is an optional `workflow` procedure. When the profile omits `workflow`, follow the user's ordinary request directly. Apply the procedure below only when the user explicitly requests this deliverable or invokes this skill. Keep other workflow stages and their artifacts opt-in.
 
+Locate the accepted specification in the user-named source or the active profile’s `settings.workflow.artifactLocation`. In directory mode save the implementation plan beside the spec and refer to its requirements. Conversational mode returns the plan to the user. In a fresh session, request missing acceptance choices if the conversation is the only source.
+
 Use accepted outcomes from the request, issue or specification and the `workflow` conventions where enabled. Trace one current path before proposing a design. For example, with `routes`, start at the registry, follow the page and the owning action or feature, and identify the entry points it consumes.
 
 - For each outcome, give concrete files or public interfaces, the responsible layer or module and the change it owns. Read applicable slice guides and standing rules. Identify existing callers, persisted records and in-flight data affected by a contract change. Name the compatibility case to exercise before implementation.

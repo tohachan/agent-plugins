@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "technologies": {"view": "react", "query": "rtk-query"},
   "modules": [
     "architecture",
     "typescript",
@@ -167,7 +168,7 @@
     "storybook": "npm run test:storybook",
     "storybookBuild": "npm run build-storybook",
     "codegen": "npm run gen:api",
-    "codegenDiff": "git diff --exit-code -- src/shared/api/records",
+    "codegenDiff": "node tools/agent-plugins/plugins/fe-architecture/checks/generated.mjs src/shared/api/records",
     "bundle": "npm run check:bundle",
     "analyzeBundle": "npm run build:analyze",
     "full": "npm run check"

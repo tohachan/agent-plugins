@@ -19,6 +19,7 @@ The nearest profile between each affected file and its workspace root owns that 
 | Profile field | Contract |
 | --- | --- |
 | `version` | Use the integer `1`. |
+| `technologies` | Optional library bindings such as `{"view":"react","query":"tanstack-query"}` or `{"view":"vue"}`. Use `settings.state.library` when the project has a shared client store. |
 | `modules` | Unique IDs select the applicable policy. An empty array selects no modules. Installing a skill does not enable its module. |
 | `settings` | Optional bindings for people and agents, such as routes, locale sources, schema and generated paths, build outputs and budgets. The local test harness supplies these values to the relevant runtime checks. |
 | `checks` | Optional executable adapter configuration. Layer names run from lowest to highest; paths such as `uiDir` are relative to `sourceDir`, while aliases, generated outputs and ignore globs are relative to the profile root. Match control mappings to the consumer's available components. |
@@ -54,6 +55,10 @@ node --test plugins/fe-architecture/profiles/profile.test.mjs
 
 For a localized SPA, enable `routes` and `i18n` and test client navigation and locale changes. For single-language SSR, enable `routes` and `ssr` and check server HTML, hydration and request isolation in that language. Enabling all three adds parallel locale requests, localized server metadata and persistence through navigation and reload. The `api` module can cover a handwritten service without `codegen`. A project with no shared store, catalog or router can leave those modules out. Select `workflow` only if the team wants the seven delivery procedures.
 
+With an explicit `technologies` object, `view: "react"` selects hook checks independently of `ui` and the React JSX accessibility rules when `ui` is active. An explicit `checks.reactHooks` switch wins. Other view libraries can use the JS/TS checks alongside their own template and accessibility adapters. `query: "rtk-query"` enables the RTK endpoint-builder type convention when the API module checks TypeScript; `"tanstack-query"` keeps the shared TypeScript service checks and uses project tests to exercise query keys and cache updates. Existing profiles without `technologies` keep their previous lint defaults. Library identifiers use lowercase names; other names select the common checks.
+
+For visual decisions, `settings.ui.designGuide` can point to a package-relative Markdown handbook such as `DESIGN.md`. Set it on projects with maintained guidance. The UI skill traces a choice from the relevant section to public component props and a runnable example. A [matched dense-table evaluation](evals/design/README.md) illustrates the distinction between a supported prop and a project-specific choice. See the [token ownership experiment](evals/design/tokens/README.md) for independently reproducible theme projections.
+
 The full profile enables four optional policies for skill-guided implementation and review. Set a field to `true` to apply it when its module is active. When a field is absent or false, follow the project’s established convention for that decision.
 
 | Setting | What to verify |
@@ -65,7 +70,20 @@ The full profile enables four optional policies for skill-guided implementation 
 
 ## Activate ordinary edits
 
-Put a short, always-loaded policy in the consumer's root `AGENTS.md`. Adapt the following to the enabled modules. Use `@AGENTS.md` in its root `CLAUDE.md` to share the same policy in Claude Code. Mark given commands in the profile and keep CI in sync.
+To generate project instructions explicitly, run the CLI from the consumer with the path to the pinned plugin checkout. First adapt the profile's commands to that project.
+
+```sh
+plugin=./tools/agent-plugins/plugins/fe-architecture
+node "$plugin/profiles/init.mjs" --claude
+node "$plugin/profiles/init.mjs" --claude --write
+node "$plugin/profiles/init.mjs" --claude --check
+```
+
+Preview prints a Git diff. Apply creates or updates a checksummed block in `AGENTS.md` beside the nearest profile, selects skills for the enabled modules and lists the configured commands. `--claude` adds a single `@AGENTS.md` import while preserving an existing import or symlink to the same local file. Text outside the managed block stays byte-for-byte intact. The check exits 0 when current, 1 for drift and 2 for conflicting input or a command error. If someone edited a managed block, move the local guidance outside it and restore the previous generated text, or remove that entire block before regenerating. The installer only installs the plugin.
+
+Pass a package directory as the positional argument. The default lookup boundary is its containing Git checkout (the given directory outside Git); use `--workspace DIR` to supply an explicit boundary. The CLI uses Node and Git for the diff, and treats commands as data. Writers serialize in `.fe-architecture-init.lock` beside the profile. After an interrupted process, check that no initializer is running before removing a stale lock directory and retrying.
+
+For projects maintaining instructions by hand, adapt the following policy to the enabled modules. Use `@AGENTS.md` in the corresponding `CLAUDE.md` and keep the profile's commands in sync with CI.
 
 ```markdown
 Read the nearest frontend-architecture.json for each affected file. For an enabled
@@ -149,3 +167,7 @@ npm run check
 Connect the enabled platform checks to that gate. Discover actual page modules from the router registry and supply representative public URLs; supply expected localized metadata and load real loopback SSR responses. Supply the built catalog index for story coverage and the built asset directory and measured budgets for bundle coverage. Exercise user journeys, mutation readback, resource cleanup and performance in the consumer's browser and service suites. For generated contracts, have CI regenerate and compare the tracked outputs before the full gate. The [operations guide](skills/implement/references/local-operations.md) describes toolchain, staging, CI and production checks.
 
 The shipped ESLint rules analyze JS/JSX and optionally TS/TSX. Consumers using other templates or an unsupported router structure must supply equivalent parser and route adapters and verify both permitted and rejected cases. Behavioral tests and review cover responsibilities, indirect runtime calls, measured rendering, guide accuracy and user-visible effects.
+
+## Verification and examples
+
+Use the [coverage matrix](checks/coverage.md) to connect each selected module to a consumer check. Reproduce the [React and Vue architecture comparison](evals/architecture/README.md), the [mounted cache subscriber scenario](evals/query-cache/README.md), or the [design guide comparison](evals/design/README.md) when changing the corresponding guidance. The marketplace's frontend CI builds the evaluation seeds and runs the deterministic checks independently of an agent installation.

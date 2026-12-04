@@ -42,6 +42,14 @@ test('ownership and verification policies are optional boolean choices per modul
   }
 });
 
+test('a project can point UI work at a package-relative design handbook', () => {
+  const guide = designGuide => ({ version: 1, modules: ['ui'], settings: { ui: { designGuide } } });
+  for (const file of ['DESIGN.md', 'docs/design-handbook.md']) assert.ok(validateProfile(guide(file), root));
+  for (const file of ['../DESIGN.md', '/DESIGN.md', 'C:/DESIGN.md', 'guide.html', 'https://example.com/DESIGN.md']) {
+    assert.throws(() => validateProfile(guide(file), root));
+  }
+});
+
 test('the profile and lint adapter reject invalid configuration at the same boundary', () => {
   const cases = [
     { version: 2 }, { modules: ['unknown'] }, { modules: ['ui', 'ui'] }, { unknown: true },

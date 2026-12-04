@@ -9,3 +9,6 @@ __pycache__/
 eval-runs/
 # Local review material, not part of the repository
 tmp/
+
+# Local development dependencies
+node_modules/

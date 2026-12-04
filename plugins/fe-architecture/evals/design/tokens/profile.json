@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "modules": ["ui", "tokens"],
+  "settings": {
+    "ui": {"designGuide": "DESIGN.md"},
+    "tokens": {"themeFile": "theme.css", "modes": ["light", "dark"]}
+  }
+}

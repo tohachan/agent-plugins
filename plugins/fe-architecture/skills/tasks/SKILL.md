@@ -9,6 +9,8 @@ Locate the nearest `frontend-architecture.json` from the affected code toward th
 
 This is an optional `workflow` procedure. When the profile omits `workflow`, follow the user's ordinary request directly. Apply the procedure below only when the user explicitly requests this deliverable or invokes this skill. Keep other workflow stages and their artifacts opt-in.
 
+Follow the user’s destination or `settings.workflow.artifactLocation`. For a project-relative artifact directory, read the stored plan and write the dependent checklist beside it with stable task IDs and acceptance evidence. For a conversational workflow return the checklist in the response.
+
 Apply enabled `workflow` conventions. Read the agreed requirements, implementation plan and referenced contracts. Reconcile existing tasks, preserving their identifiers and completed work. Split along independently verifiable behaviors and place prerequisites before their dependents.
 
 For each item give its identifier, concrete action, paths or public boundary, prerequisite task IDs and a completion check. Link it to a requirement or name the downstream task it enables. Include affected public callers and slice guides. For a regression or changed contract, schedule the failing assertion on the previous implementation first and rerun the same check after the change.

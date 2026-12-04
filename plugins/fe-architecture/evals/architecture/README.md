@@ -1,0 +1,11 @@
+# Catalog change evaluation
+
+A matched pair measures a small product change in React or Vue. Prepare ordinary projects from this directory. Keep the task prompt, external grader and rubric outside the model's working directory. The guided arm includes a consumer profile and activation instructions. The control arm receives the identical application without either artifact. This measures the effect of the combined integration.
+
+1. Run `node prepare.mjs react /tmp/fresh-react-a control` and `node prepare.mjs react /tmp/fresh-react-b guided`, using unused directories. Repeat with `vue`. Each seed contains a reviewed, pinned npm lockfile.
+2. Use the same Node 26, npm and browser binaries in both arms. In each project run `npm ci --ignore-scripts`, `npm run build` and `npm test`. Use the Chromium binary matching the pinned Playwright release. Initialize an isolated Git repo with the seed as its first commit and confirm the worktree is clean.
+3. Use separately authenticated temporary Codex profiles. Only the guided arm loads the exact plugin checkout under evaluation. Disable unrelated plugins and hooks; do not mount the grader or the other arm. Run the same model, reasoning effort, workspace permissions and ordinary [prompt](prompt.md) once in each fresh session. Capture the patch, CLI events and final answer outside each project.
+4. Run build and tests again in each project. Independently run `node /path/to/evals/architecture/behavior.mjs /tmp/fresh-react-a` (and each remaining app) against the production build. The grader starts an ephemeral loopback preview and its own browser. Keep the original grader for every arm.
+5. Assign opaque aliases to patches, exclude the startup files and logs, and score the [ownership rubric](rubric.md). Then inspect transcripts for actual skill-file reads separately from architectural or functional correctness.
+
+Record the full plugin revision or content digest, CLI/model and reasoning effort, framework, seed tree and prompt digest, profile, command exits, per-row evidence and any grading ambiguity. Compare within each framework; changes between the two stacks have other explanations. A single pair is an example, not a population estimate. Ordinary CI can check installation and deterministic fixture behavior. Re-run the paid model experiment when a change to guidance needs a behavioral comparison.

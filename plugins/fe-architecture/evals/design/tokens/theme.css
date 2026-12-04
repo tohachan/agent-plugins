@@ -1,0 +1,17 @@
+:root {
+  --tone-ink: #202630;
+  --tone-paper: #ffffff;
+  --tone-action: var(--tone-ink);
+}
+
+.dark {
+  --tone-ink: #edf2f8;
+  --tone-paper: #1a2026;
+  --tone-action: var(--tone-ink);
+}
+
+@theme inline {
+  --color-ink: var(--tone-ink);
+  --color-paper: var(--tone-paper);
+  --color-action: var(--tone-action);
+}

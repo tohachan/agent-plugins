@@ -17,7 +17,7 @@ const plugin = { rules: {
 export function createLintConfig(profile, { projectRoot, dependencyRoot = projectRoot }) {
   const settings = resolveChecks(profile, projectRoot);
   const enabled = new Set(profile.modules);
-  if (!['architecture', 'typescript', 'ui', 'tokens', 'i18n', 'api', 'testing', 'state'].some(id => enabled.has(id))) return [];
+  if (!settings.reactHooks && !['architecture', 'typescript', 'ui', 'tokens', 'i18n', 'api', 'testing', 'state'].some(id => enabled.has(id))) return [];
   const unsupported = globSync(settings.sourceDir + '/**/*.{vue,svelte,astro,html,hbs,handlebars,pug,mdx}', {
     cwd: projectRoot, exclude: ['**/node_modules/**', ...settings.ignores, ...settings.generated],
   }).filter(file => ![...settings.ignores, ...settings.generated].some(pattern => matchesGlob(file, pattern)));
@@ -70,15 +70,16 @@ export function createLintConfig(profile, { projectRoot, dependencyRoot = projec
   const confirm = enabled.has('ui') && controls.confirmation
     ? [{ name: 'confirm', message: 'Use ' + controls.confirmation + ' for confirmations.' }] : [];
   if (enabled.has('ui')) {
-    const a11y = require('eslint-plugin-jsx-a11y');
     config.push({
       files: sourceFiles, ignores: productIgnores,
       rules: { 'architecture/shared-ui': 'error', ...(confirm.length && {
         'no-restricted-globals': ['error', { globals: confirm, checkGlobalObject: true }],
       }) },
-    }, {
-      files: ['**/*.' + jsx], plugins: { 'jsx-a11y': a11y }, rules: a11y.flatConfigs.recommended.rules,
     });
+    if (settings.jsxAccessibility) {
+      const a11y = require('eslint-plugin-jsx-a11y');
+      config.push({ files: ['**/*.' + jsx], plugins: { 'jsx-a11y': a11y }, rules: a11y.flatConfigs.recommended.rules });
+    }
   }
   if (settings.reactHooks) {
     config.push({ files: sourceFiles, plugins: { 'react-hooks': require('eslint-plugin-react-hooks') },

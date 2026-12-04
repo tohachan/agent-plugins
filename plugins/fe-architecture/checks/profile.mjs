@@ -34,6 +34,11 @@ function boolean(value, label) {
 export function resolveChecks(profile, projectRoot) {
   validateProfileShape(profile);
   if (typeof projectRoot !== 'string' || !path.isAbsolute(projectRoot)) throw new Error('Pass an absolute projectRoot');
+  const guide = profile.settings?.ui?.designGuide;
+  if (guide !== undefined) {
+    directory(guide, 'settings.ui.designGuide');
+    if (!/\.md$/i.test(guide) || /[\x00-\x1f:#]/.test(guide)) throw new Error('settings.ui.designGuide must name a project-relative Markdown file');
+  }
   const entry = profile.settings?.architecture?.publicEntry ?? 'index.ts';
   if (!/^[A-Za-z0-9_-]+(?:\.[cm]?[jt]sx?)?$/.test(entry)) throw new Error('publicEntry must name a single JS or TS entry module');
   const entryStem = entry.replace(/\.[cm]?[jt]sx?$/, '');
@@ -59,7 +64,12 @@ export function resolveChecks(profile, projectRoot) {
     for (const layer of checks[name]) if (!checks.layers.includes(layer)) throw new Error(name + ' contains unknown layer ' + layer);
   }
   boolean(checks.checkClasses, 'checkClasses');
-  checks.reactHooks = options.reactHooks ?? profile.modules.includes('ui');
+  // Profiles written before technology bindings used UI to select React integrations.
+  const legacy = profile.technologies === undefined;
+  const react = legacy ? profile.modules.includes('ui') : profile.technologies.view === 'react';
+  checks.reactHooks = options.reactHooks ?? react;
+  checks.jsxAccessibility = react;
+  checks.rtkQuery = legacy || profile.technologies.query === 'rtk-query';
   boolean(checks.reactHooks, 'reactHooks');
   checks.specSuffixes = options.specSuffixes ?? (profile.modules.includes('typescript') ? defaults.specSuffixes : ['.spec.js', '.spec.jsx']);
   strings(checks.specSuffixes, 'specSuffixes');

@@ -65,3 +65,27 @@ test('named public entries and independent JSX checks apply to typed sources', a
     assert.deepEqual(result.messages.map(message => message.messageId), expected);
   }
 });
+
+test('technology bindings select React peers independently of the UI and state modules', async () => {
+  const rules = async profile => (await lintFixture({ version: 1, ...profile }).calculateConfigForFile('src/example.tsx')).plugins;
+  const legacy = await rules({ modules: ['ui'] });
+  assert.ok(legacy['react-hooks'] && legacy['jsx-a11y']);
+  const hooksOnly = await rules({ modules: [], technologies: { view: 'react' } });
+  assert.ok(hooksOnly['react-hooks']);
+  assert.ok(!hooksOnly['jsx-a11y']);
+  const vue = await rules({ modules: ['ui'], technologies: { view: 'vue' } });
+  assert.ok(!vue['react-hooks'] && !vue['jsx-a11y']);
+  const override = await rules({ modules: ['ui'], technologies: { view: 'react' }, checks: { reactHooks: false } });
+  assert.ok(!override['react-hooks'] && override['jsx-a11y']);
+});
+
+test('a declared query client selects the RTK endpoint convention and retains transport type checks', async () => {
+  const source = 'const options = { endpoints: (builder: Builder) => builder.query({}) }; export function read(value) { return value }';
+  for (const query of ['rtk-query', 'tanstack-query']) {
+    const engine = lintFixture({ version: 1, modules: ['api', 'typescript'], technologies: { query } });
+    const [result] = await engine.lintText(source, { filePath: 'src/shared/api/catalog/requests.ts' });
+    const messages = result.messages.map(message => message.messageId);
+    assert.equal(messages.includes('endpointTypes'), query === 'rtk-query');
+    assert.ok(messages.includes('requestType') && messages.includes('returnType'));
+  }
+});

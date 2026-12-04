@@ -1,0 +1,54 @@
+name: Frontend architecture
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: tools/frontend-checks
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '26.14.0'
+          cache: npm
+          cache-dependency-path: tools/frontend-checks/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: node ../../plugins/fe-architecture/profiles/validate.mjs ../../plugins/fe-architecture/profiles/minimal.json ../../plugins/fe-architecture/profiles/full.json
+      - run: npm test
+      - run: npm exec -- playwright install --with-deps chromium
+      - run: npm run test:browser
+
+  evaluation-seed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    strategy:
+      matrix:
+        framework: [react, vue]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '26.14.0'
+          cache: npm
+          cache-dependency-path: plugins/fe-architecture/evals/architecture/${{ matrix.framework }}/package-lock.json
+      - name: Prepare and verify the ordinary consumer fixture
+        env:
+          FRAMEWORK: ${{ matrix.framework }}
+        run: |
+          node plugins/fe-architecture/evals/architecture/prepare.mjs "$FRAMEWORK" "$RUNNER_TEMP/consumer" guided
+          node plugins/fe-architecture/profiles/validate.mjs "$RUNNER_TEMP/consumer/frontend-architecture.json"
+          cd "$RUNNER_TEMP/consumer"
+          npm ci --ignore-scripts
+          npm run build
+          npm test

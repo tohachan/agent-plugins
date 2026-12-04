@@ -9,6 +9,8 @@ Locate the nearest `frontend-architecture.json` from the affected code toward th
 
 This is an optional `workflow` procedure. When the profile omits `workflow`, follow the user's ordinary request directly. Apply the procedure below only when the user explicitly requests this deliverable or invokes this skill. Keep other workflow stages and their artifacts opt-in.
 
+On a fresh session read the accepted spec, plan and checklist from the user’s named source or `settings.workflow.artifactLocation`. In directory mode update the existing checklist with completed task IDs and verification evidence. When the prior conversation is the only source and required decisions are unavailable, ask for the missing decisions before implementing them.
+
 Start with the accepted requirements, specified tasks and dependencies and inspect the existing diff. Follow the enabled `workflow` conventions. Resume at the first unfinished task whose prerequisites are satisfied. A small request and acceptance example may already provide the complete plan. Preserve unrelated work.
 
 1. Read the affected guide when `slice-docs` is active. Follow its public entry to a real caller. Apply the guidance for the boundary being changed and the consumer's configured language and toolchain.
