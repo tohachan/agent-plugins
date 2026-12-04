@@ -79,3 +79,55 @@ test('standalone SSR needs one raw metadata response per page without locale or 
     return { status: 200, titles: ['Start'], descriptions: ['Browse records'] };
   } });
 });
+
+test('additional localized error documents keep exact coverage of successful routes', async () => {
+  const root = scratch();
+  const routes = [{ file: 'home.tsx', index: true }];
+  const documents = [
+    { module: 'home.tsx', url: '/', metadata: { en: { title: 'Home', description: 'Start' }, es: { title: 'Inicio', description: 'Empezar' } } },
+    { url: '/missing', status: 404, metadata: { en: { title: 'Not found' }, es: { title: 'Ausente' } } },
+  ];
+  const options = { routes, documents, locales: ['en', 'es'] };
+  const load = (url, lang) => {
+    const doc = documents.find(entry => entry.url === url);
+    const { title, description } = doc.metadata[lang];
+    return { status: doc.status ?? 200, lang, titles: [title], descriptions: description ? [description] : [] };
+  };
+  await checkSsrDocuments(fullProfile, root, { ...options, load });
+  for (const change of [{ status: 200 }, { lang: 'wrong' }, { descriptions: ['Unexpected'] }]) {
+    await assert.rejects(checkSsrDocuments(fullProfile, root, { ...options,
+      load: (url, locale) => ({ ...load(url, locale), ...(url === '/missing' && change) }) }), /missing/);
+  }
+  assert.throws(() => checkRouteCoverage(fullProfile, root, { routes, documents: [documents[1]] }), /Coverage must match/);
+});
+
+test('storybook checks public folder entries separately from implementation details', async () => {
+  const root = scratch();
+  const profile = { version: 1, modules: ['storybook'] };
+  const file = 'src/shared/ui/select/index.tsx';
+  const story = 'src/shared/ui/select/index.stories.tsx';
+  const indexPath = 'build/index.json';
+  const options = { indexPath };
+  put(root, file);
+  put(root, 'src/shared/ui/select/internal/Indicator.tsx');
+  put(root, story);
+  const entry = { type: 'story', subtype: 'story', id: 'ui-select--default', name: 'Default', title: 'UI/Select',
+    importPath: story, componentPath: '.\\' + file.replaceAll('/', '\\'), tags: ['dev', 'test', 'manifest'], exportName: 'Default' };
+  const index = (v, entries) => put(root, indexPath, JSON.stringify({ v, entries }));
+  index(5, { [entry.id]: entry });
+  assert.deepEqual(await checkStoryCoverage(profile, root, options), [file]);
+  for (const wrong of [{ ...entry, componentPath: './src/shared/ui/other/index.tsx' }, { ...entry, importPath: './src/unrelated.stories.tsx' }]) {
+    index(5, { sample: wrong });
+    await assert.rejects(checkStoryCoverage(profile, root, options), /Missing a testable story/);
+  }
+  index(5, { sample: { ...entry, componentPath: undefined } });
+  await assert.rejects(checkStoryCoverage(profile, root, options), /componentPath/);
+  index(6, { [entry.id]: entry });
+  await assert.rejects(checkStoryCoverage(profile, root, options), /Unsupported Storybook index/);
+  index(5, [entry]);
+  await assert.rejects(checkStoryCoverage(profile, root, options), /Unsupported Storybook index/);
+  index(5, { [entry.id]: entry });
+  put(root, 'src/shared/ui/custom/public.tsx');
+  await assert.rejects(checkStoryCoverage(profile, root, options), /supply.*modules/i);
+  assert.deepEqual(await checkStoryCoverage(profile, root, { ...options, modules: [file] }), [file]);
+});
