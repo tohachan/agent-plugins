@@ -47,18 +47,53 @@ export function agentPolicy(profile) {
 const begin = '<!-- fe-architecture:begin sha256=';
 const end = '<!-- fe-architecture:end -->';
 
+// Claude ignores imports inside Markdown examples and strips block comments.
+function inspectMarkdown(text) {
+  let fence = '';
+  let comment = false;
+  let importsAgents = false;
+  for (const line of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
+    if (fence) {
+      const close = /^ {0,3}(`+|~+)[ \t]*$/.exec(line);
+      if (close?.[1].startsWith(fence)) fence = '';
+      continue;
+    }
+    if (!comment) {
+      const open = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+      if (open && !(open[1][0] === '`' && open[2].includes('`'))) {
+        fence = open[1];
+        continue;
+      }
+      if (/^@(?:\.\/)?AGENTS\.md[ \t]*$/.test(line)) importsAgents = true;
+    }
+    for (const [token] of line.matchAll(/<!--|-->/g)) {
+      if (token === '<!--') comment = true;
+      else comment = false;
+    }
+  }
+  return { importsAgents, openBlock: Boolean(fence || comment) };
+}
+
 export function updateInstructions(current, body, filename) {
   const eol = current.includes('\r\n') ? '\r\n' : '\n';
   const newBlock = [begin + digest(body) + ' -->', body, end].join('\n').replaceAll('\n', eol);
   const occurrences = [...current.matchAll(/<!-- fe-architecture:(?:begin|end)\b/g)];
   if (!occurrences.length) {
-    if (filename === 'CLAUDE.md' && /^@(?:\.\/)?AGENTS\.md[ \t]*\r?$/m.test(current)) return current;
+    const markdown = inspectMarkdown(current);
+    if (filename === 'CLAUDE.md' && markdown.importsAgents) return current;
+    if (markdown.openBlock) {
+      const prefix = current.startsWith('\uFEFF') ? '\uFEFF' : '';
+      return prefix + newBlock + eol + eol + current.slice(prefix.length);
+    }
     const separator = !current || current === '\uFEFF' ? '' : current.endsWith('\n') ? eol : eol + eol;
     return current + separator + newBlock + eol;
   }
   const block = /(?:^|(?<=\n)|(?<=^\uFEFF))<!-- fe-architecture:begin sha256=([a-f0-9]{64}) -->\r?\n([\s\S]*?)\r?\n<!-- fe-architecture:end -->(?=\r?\n|$)/.exec(current);
   if (occurrences.length !== 2 || !block || digest(block[2].replaceAll('\r\n', '\n')) !== block[1]) {
     throw new Error(filename + ': conflicting or manually edited managed block. Move local instructions outside the block and restore its generated text, or remove both markers and the block before regenerating.');
+  }
+  if (inspectMarkdown(current.slice(0, block.index)).openBlock) {
+    throw new Error(filename + ': managed instructions are inside a Markdown code block or comment. Move the managed block into the document body.');
   }
   return current.slice(0, block.index) + newBlock + current.slice(block.index + block[0].length);
 }

@@ -59,6 +59,32 @@ test('preserves hand-authored bytes, line endings, EOF and an existing Claude im
   assert.equal(read('CLAUDE.md'), claude);
 });
 
+test('an import documented in a fenced example is still missing', t => {
+  const { dir, run, read } = fixture(t);
+  const original = ['# Setup notes', '~~~markdown', '@AGENTS.md', '~~~', ''].join('\n');
+  writeFileSync(join(dir, 'CLAUDE.md'), original);
+  assert.equal(run('--claude', '--write').status, 0);
+  assert.match(read('CLAUDE.md').slice(original.length), /^@AGENTS\.md$/m);
+  assert.equal(run('--claude', '--write').stdout, '');
+
+  const comment = '<!-- notes\n@AGENTS.md\n-->';
+  writeFileSync(join(dir, 'CLAUDE.md'), comment);
+  assert.equal(run('--claude', '--write').status, 0);
+  assert.match(read('CLAUDE.md').slice(comment.length), /^@AGENTS\.md$/m);
+
+  const unfinished = '\uFEFF# Example\n````md\n```\n@AGENTS.md';
+  writeFileSync(join(dir, 'CLAUDE.md'), unfinished);
+  assert.equal(run('--claude', '--write').status, 0);
+  assert.ok(read('CLAUDE.md').startsWith('\uFEFF<!-- fe-architecture:begin'));
+  assert.ok(read('CLAUDE.md').endsWith(unfinished.slice(1)));
+  assert.equal(run('--claude', '--check').status, 0);
+
+  const existing = original + '@./AGENTS.md\n';
+  writeFileSync(join(dir, 'CLAUDE.md'), existing);
+  assert.equal(run('--claude', '--write').stdout, '');
+  assert.equal(read('CLAUDE.md'), existing);
+});
+
 test('manual edits or ambiguous markers abort all requested writes', t => {
   const { dir, run, read, profile } = fixture(t);
   assert.equal(run('--claude', '--write').status, 0);
