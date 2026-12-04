@@ -1,0 +1,22 @@
+{
+  "name": "fe-architecture",
+  "version": "0.1.0",
+  "description": "Apply project-selected frontend architecture, UI, service and verification rules through twelve skills and configurable checks.",
+  "license": "MIT",
+  "keywords": [
+    "frontend",
+    "architecture",
+    "accessibility",
+    "testing"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Frontend Architecture",
+    "shortDescription": "Frontend design rules and configurable project checks",
+    "category": "Developer Tools",
+    "defaultPrompt": [
+      "Review this frontend change against the project profile.",
+      "Plan verification for a shared component change."
+    ]
+  }
+}

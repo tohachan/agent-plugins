@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "modules": ["architecture"],
+  "checks": {
+    "sourceDir": "client",
+    "aliases": {"~/": "client"},
+    "layers": ["shared", "features", "pages"],
+    "slicedLayers": ["features", "pages"],
+    "compositionLayers": ["pages"],
+    "domainLayers": ["features"],
+    "featureLayers": ["features"],
+    "reactHooks": false
+  },
+  "commands": {"lint": "npm run lint", "full": "npm run check"}
+}

@@ -1,0 +1,167 @@
+{
+  "version": 1,
+  "modules": [
+    "architecture",
+    "typescript",
+    "ui",
+    "tokens",
+    "i18n",
+    "routes",
+    "ssr",
+    "api",
+    "codegen",
+    "state",
+    "storybook",
+    "slice-docs",
+    "testing",
+    "performance",
+    "workflow",
+    "operations"
+  ],
+  "settings": {
+    "architecture": {
+      "style": "Feature-Sliced Design",
+      "routeEntry": "pages/<name>/ui/index.tsx",
+      "publicEntry": "index.ts"
+    },
+    "typescript": {"config": "tsconfig.json", "typeOnlyImports": true},
+    "ui": {"variantHelper": "cn", "iconLibrary": "lucide-react", "responsibilityReviewLines": 200},
+    "tokens": {"themeFile": "src/app/styles/root.css", "modes": ["light", "dark"]},
+    "i18n": {
+      "locales": ["en", "ru"],
+      "defaultLocale": "en",
+      "dictionaryPattern": "src/shared/lib/i18n/locales/{locale}.json",
+      "localeSources": ["lng cookie", "i18next cookie"]
+    },
+    "routes": {
+      "registry": "src/routes.ts",
+      "paths": ["/", "/records"],
+      "errorRecovery": "Localized recovery link to the home page."
+    },
+    "ssr": {
+      "entry": "src/entry.server.tsx",
+      "vary": ["Cookie"],
+      "cacheControl": "private, no-cache",
+      "streamTimeoutMs": 5000,
+      "abortGraceMs": 1000
+    },
+    "api": {
+      "services": ["records"],
+      "fixtures": ["tests/server"],
+      "requestLimitKiB": 64,
+      "upstreamTimeoutMs": 10000,
+      "targetSchemes": ["https", "http on loopback"]
+    },
+    "codegen": {
+      "schema": "contracts/records.json",
+      "outputs": ["src/shared/api/records/schema-types.ts", "src/shared/api/records/endpoints.ts"]
+    },
+    "state": {
+      "provider": "src/app/store/provider.tsx",
+      "store": "src/app/store/index.ts",
+      "library": "Redux Toolkit"
+    },
+    "storybook": {
+      "catalog": "src/shared/ui",
+      "index": "storybook-static/index.json",
+      "accessibility": "error"
+    },
+    "slice-docs": {"filename": "README.md"},
+    "testing": {
+      "unit": "Vitest",
+      "service": "Node test runner on ephemeral loopback servers",
+      "browser": "Playwright Chromium",
+      "localOnly": true
+    },
+    "performance": {
+      "assets": "build/client/assets",
+      "javascriptKiB": 240,
+      "cssKiB": 20,
+      "viewportWidth": 390,
+      "viewportHeight": 844,
+      "coldContexts": 3,
+      "lcpMs": 2500,
+      "unexpectedCls": 0.1,
+      "interactionMs": 200,
+      "eventTimingThresholdMs": 16,
+      "fieldPercentile": 75
+    },
+    "workflow": {"artifactLocation": "Use the requested files or return results in the conversation."},
+    "operations": {
+      "runtime": "Node.js 26.14.0",
+      "packageManager": "npm 11.21.3",
+      "lockfile": "package-lock.json",
+      "hooksPath": ".githooks",
+      "ci": "Pinned actions, read-only repository access and a clean dependency install.",
+      "production": "Digest-pinned multi-stage container, production-only install, unprivileged process."
+    }
+  },
+  "checks": {
+    "sourceDir": "src",
+    "aliases": {"@/": "src"},
+    "layers": ["shared", "entities", "features", "widgets", "pages", "app"],
+    "slicedLayers": ["entities", "features", "widgets", "pages"],
+    "compositionLayers": ["pages", "widgets"],
+    "domainLayers": ["entities", "features"],
+    "featureLayers": ["features"],
+    "uiDir": "shared/ui",
+    "apiDir": "shared/api",
+    "utilsDir": "shared/utils",
+    "helperSegments": ["utils", "model", "mappers", "selectors", "validators"],
+    "generated": ["src/shared/api/records/schema-types.ts", "src/shared/api/records/endpoints.ts"],
+    "ignores": [
+      "build/**",
+      "storybook-static/**",
+      ".react-router/**",
+      "coverage/**",
+      "test-results/**",
+      "playwright-report/**"
+    ],
+    "fixtures": ["**/*.{stories,spec,test}.*", "**/__tests__/**", "**/__mocks__/**"],
+    "checkClasses": true,
+    "reactHooks": true,
+    "specSuffixes": [".spec.ts", ".spec.tsx"],
+    "featureApiSegment": "api",
+    "controls": {
+      "elements": {
+        "button": "Button",
+        "dialog": "Dialog",
+        "label": "Label",
+        "progress": "Progress",
+        "select": "Select",
+        "table": "Table",
+        "textarea": "Textarea"
+      },
+      "inputs": {
+        "button": "Button",
+        "submit": "Button",
+        "reset": "Button",
+        "checkbox": "Checkbox",
+        "radio": "RadioGroup",
+        "range": "Slider"
+      },
+      "inputFallback": "Input",
+      "confirmation": "AlertDialog",
+      "select": {"multiple": false, "listbox": false}
+    }
+  },
+  "commands": {
+    "install": "npm ci",
+    "dev": "npm run dev",
+    "build": "npm run build",
+    "start": "npm start",
+    "typecheck": "npm run type-check",
+    "lint": "npm run lint",
+    "lintStaged": "npm run lint:staged",
+    "unit": "npm test",
+    "service": "node --test tests/server/*.test.mjs",
+    "e2e": "npm run test:e2e",
+    "storybook": "npm run test:storybook",
+    "storybookBuild": "npm run build-storybook",
+    "codegen": "npm run gen:api",
+    "codegenDiff": "git diff --exit-code -- src/shared/api/records",
+    "bundle": "npm run check:bundle",
+    "analyzeBundle": "npm run build:analyze",
+    "full": "npm run check"
+  }
+}

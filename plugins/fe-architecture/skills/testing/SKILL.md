@@ -1,0 +1,28 @@
+---
+name: testing
+description: Choose and run frontend unit, HTTP, browser, accessibility, SSR and performance checks against configured local fixtures.
+---
+
+# Prove the changed behavior
+
+Locate the nearest `frontend-architecture.json` from the affected code toward the repository root. Read its `modules`, `settings`, `checks` and `commands`. Apply guidance for enabled modules and resolve actual paths and commands in the consumer checkout. When a module is absent, leave that integration out. Without a profile, use established repository conventions and identify which project-specific rules you could verify.
+
+Use each section only for an applicable active module (testing, routes, ssr, api, storybook and performance). If the profile enables none of these, continue the requested work using the consumer’s own conventions.
+
+Start with a failure the change must prevent. With `testing`, extend the smallest existing public assertion that could fail for that reason. For a regression or changed contract, run that assertion against the old behavior, confirm its intended failure, and rerun it after the change. If a new interface cannot call the old version, identify the incompatibility and exercise the closest supported caller. Record the command and actual result.
+
+| Changed boundary | Evidence to collect when active |
+| --- | --- |
+| Business logic, helper, selector, draft or mapper | Colocate a discoverable behavioral test. Assert ordinary, boundary and invalid results. For a selection, dispatch a relevant and an unrelated update and observe both selection and rendering. For a primitive, verify ref/prop forwarding and cleanup of registered callbacks where its contract promises these. |
+| HTTP contract or proxy (`api`) | Start ephemeral loopback servers. Capture method, path, query and allowlisted headers. Assert status/body, rejection before upstream access, cancellation observed by the server, timeout, read-after-write and data retained on conflict/rejection. Include existing clients and full updates that preserve opaque fields. |
+| Public route (`routes`) | Enumerate registered public pages and map each to a real URL and expected result. Verify navigation, recovery and reload. For `ssr`, parse the unhydrated server response and check exactly one page title and one description. With `i18n`, send concurrent requests in different supported locales, test malformed/unsupported input and fallback, and check language, title and description through hydration, navigation and reload. Exercise localized missing-route recovery where supported. |
+| Browser journey | Own a local production app and fixture. Reject external base URLs and upstream overrides before starting, and avoid reusing an arbitrary running server. Keep story assets and test traffic local. Cover pending/error/retry and the changed primary action on a narrow viewport. Locate by role and accessible name, scope repeated actions to a row/dialog, and await the observable state or response. Use test IDs only for targets without a stable semantic locator. |
+| CRUD | Create a unique record, capture its returned ID, edit the exposed fields and verify reads after writes. For full replacement, modify one visible field of an existing record and verify untouched nested identifiers remain. Count DELETE requests on cancel (zero) and confirm (one), then verify the resulting absence. Clean up only that test's record in a finally block. Check a long label with a localized row action is visible, within the viewport and actually operable, and check restored focus. |
+| Shared UI (`storybook`) | Render each real public primitive in a colocated, indexed story. Check the primary action and its accessible outcome. For a portal exercise focus on open, keyboard selection or Escape and focus restoration. Run the interaction/accessibility gate and static catalog check. A documentation-only entry, skipped test or story for a different component does not exercise the public primitive. |
+| Render, memory and assets (`performance`) | Use a production build. Measure the actual interaction or resource. Across repeated mount/unmount and navigation, inspect detached DOM collection or listener/subscription cleanup. Check selectors against unrelated updates. Check emitted client asset budgets including lazy chunks; use the configured analysis command to attribute growth. |
+
+For a configured paint/layout/input budget, use the profile's viewport, number of cold contexts, statistic and thresholds. Wait for fonts, paint and completed scripted actions; aggregate unexpected shifts only and group Event Timing by interaction ID. Report the browser’s timing resolution and record raw samples. For client size, sum the individually gzipped production assets by configured type and fail if expected asset classes are absent. Record the environment, previous measurements and analysis for a reviewed budget change. Evaluate field Core Web Vitals separately at p75 when field data is available.
+
+Use commands from the profile and consumer scripts. A registered service check might belong to the unit gate, and a browser gate might build production assets and run bundle checks first. When `operations` declares a toolchain or browser provision step, use it in the documented environment. Run the aggregate check before handoff when configured. Report each failing stage, concrete environmental errors (including browser launch failures) and outstanding verification.
+
+For a Chromium consumer, [the executable loopback probes](references/browser-probes.md) show how to compare raw server HTML, exercise a consumer-supplied flow, check collection of detached controls and measure three cold interactions. Use the callbacks and budgets for the enabled modules.
