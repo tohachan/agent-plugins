@@ -27,3 +27,5 @@ For a configured paint/layout/input budget, use the profile's viewport, number o
 Use commands from the profile and consumer scripts. A registered service check might belong to the unit gate, and a browser gate might build production assets and run bundle checks first. When `operations` declares a toolchain or browser provision step, use it in the documented environment. Run the aggregate check before handoff when configured. Report each failing stage, concrete environmental errors (including browser launch failures) and outstanding verification.
 
 For a Chromium consumer, [the executable loopback probes](references/browser-probes.md) show how to compare raw server HTML, exercise a consumer-supplied flow, check collection of detached controls and measure three cold interactions. Use the callbacks and budgets for the enabled modules.
+
+Use the [rendered-state comparison](references/rendered-states/README.md) for opt-in screenshots, keyboard behavior, rendered contrast and RTL. For interaction measurements, separate [local samples and field observations](references/observability.md).

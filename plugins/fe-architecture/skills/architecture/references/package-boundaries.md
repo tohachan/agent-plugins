@@ -1,0 +1,7 @@
+# Workspace package imports
+
+For a package-based workspace, start at the importing package's manifest. Resolve the actual dependency using the package manager and the build's active export conditions. A scoped specifier can refer to an external dependency or a local workspace member. Its spelling does not establish ownership.
+
+Declare the public root and allowed subpaths in the owning package's exports map. Import those paths through the package name. Keep internal relative imports in the package that owns them. A consumer alias directly into a sibling's source can bypass exports: check such aliases in the workspace's TypeScript and bundler configuration. An alias crossing separate source roots requires a workspace-aware boundary rule or an explicit restriction in the consumer.
+
+The [executable Node ESM fixture](../../../checks/tests/workspace-exports.test.mjs) accepts a public root and subpath, rejects a private deep import, and loads an unrelated external dependency. It exercises native resolution against a linked workspace, without a package install. The single-source-tree ESLint adapter continues to enforce layer ordering inside each mapped source tree. A workspace using bundler-specific conditions, CSS exports or compiler aliases should run the same positive and negative cases through its production resolver before claiming coverage. [Node package exports](https://nodejs.org/api/packages.html#package-entry-points)
