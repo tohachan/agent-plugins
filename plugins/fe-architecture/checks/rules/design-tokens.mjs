@@ -3,6 +3,7 @@ const themeDimension = /^(?:margin|padding|(?:row|column)?gap|(?:min|max)?(?:wid
 const colorLiteral = /#[\da-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/i;
 const fixedLength = /(?:^|\s|\()-?(?:\d+(?:\.\d+)?|\.\d+)(?:px|rem|em|pt)\b/i;
 const cssKeywords = new Set(['inherit', 'initial', 'unset', 'revert', 'revert-layer', 'currentcolor', 'transparent', 'none']);
+const classComposers = new Set(['cn', 'clsx', 'classnames', 'classNames', 'twMerge']);
 const arbitraryToken = /(?:^|:)(?:(?:bg|text|border|ring|fill|stroke)-\[(?:#[\da-f]{3,8}|(?:rgba?|hsla?|oklch)\([^\]]*\))\]|(?:-?[pm][trblxyse]?|gap(?:-[xy])?|space-[xy]|rounded(?:-[trblse]+)?)-\[-?[\d.]+(?:px|rem|em)\])/i;
 
 export default {
@@ -14,6 +15,64 @@ export default {
     },
   },
   create(context) {
+    function checkText(node, text) {
+      if (typeof text !== 'string') return;
+      const utility = text.split(/\s+/).find(value => arbitraryToken.test(value));
+      if (utility) context.report({ node, messageId: 'arbitraryClass', data: { utility } });
+    }
+
+    function checkClassValue(node, inComposer = false) {
+      if (!node) return;
+      switch (node.type) {
+        case 'Literal':
+          checkText(node, node.value);
+          break;
+        case 'JSXExpressionContainer':
+        case 'TSAsExpression':
+        case 'TSSatisfiesExpression':
+        case 'TSNonNullExpression':
+          checkClassValue(node.expression, inComposer);
+          break;
+        case 'TemplateLiteral': {
+          // Only inspect whole utilities. Adjacent substitutions can change a prefix or suffix.
+          const chunks = node.quasis.map(piece => piece.value.cooked ?? '');
+          chunks.forEach((chunk, index) => {
+            let whole = chunk;
+            if (index > 0) whole = whole.replace(/^\S+/, '');
+            if (index < node.expressions.length) whole = whole.replace(/\S+$/, '');
+            checkText(node.quasis[index], whole);
+          });
+          node.expressions.forEach((expression, index) => {
+            if ((index === 0 && !chunks[index] || /\s$/.test(chunks[index])) &&
+                (index === chunks.length - 2 && !chunks[index + 1] || /^\s/.test(chunks[index + 1]))) {
+              checkClassValue(expression);
+            }
+          });
+          break;
+        }
+        case 'ConditionalExpression':
+          checkClassValue(node.consequent, inComposer);
+          checkClassValue(node.alternate, inComposer);
+          break;
+        case 'LogicalExpression':
+          if (node.operator !== '&&') checkClassValue(node.left, inComposer);
+          checkClassValue(node.right, inComposer);
+          break;
+        case 'CallExpression':
+          if (classComposers.has(node.callee.name)) {
+            for (const arg of node.arguments) checkClassValue(arg, true);
+          }
+          break;
+        case 'ArrayExpression':
+          if (inComposer) for (const item of node.elements) checkClassValue(item, true);
+          break;
+        case 'ObjectExpression':
+          if (inComposer) for (const property of node.properties) {
+            if (property.type === 'Property') checkClassValue(property.key);
+          }
+          break;
+      }
+    }
     function checkValue(node, property) {
       if (node.type === 'ConditionalExpression') {
         checkValue(node.consequent, property);
@@ -30,10 +89,8 @@ export default {
     }
 
     return {
-      'JSXAttribute[name.name="className"] Literal'(node) {
-        if (!context.options[0]?.checkClasses || typeof node.value !== 'string') return;
-        const utility = node.value.split(/\s+/).find(value => arbitraryToken.test(value));
-        if (utility) context.report({ node, messageId: 'arbitraryClass', data: { utility } });
+      'JSXAttribute[name.name="className"]'(node) {
+        if (context.options[0]?.checkClasses) checkClassValue(node.value);
       },
       'JSXAttribute[name.name="style"] Property'(node) {
         // Only inspect a style object's own properties; nested callbacks may contain unrelated objects.
