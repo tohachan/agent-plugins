@@ -1,6 +1,6 @@
 # Using a design guide for a dense table
 
-Use [the same prompt](prompt.md) and [rubric](rubric.md) in two separate clean copies of [the fixture](fixture). The treatment copies [DESIGN.md](DESIGN.md) into the package and sets `settings.ui.designGuide` to that file. Both packages contain the same public component signatures, runnable stories, profile modules, theme and agent instructions. Open a fresh agent session in each. The app serves static ES modules and requires no installation.
+Use [the same prompt](prompt.md) and [rubric](rubric.md) in two separate clean copies of [the fixture](fixture). Keep [DESIGN.md](fixture/DESIGN.md) in the treatment package and set `settings.ui.designGuide` to that file. Remove `DESIGN.md` from the control package. Both packages contain the same public component signatures, runnable stories, profile modules, theme and agent instructions. Open a fresh agent session in each. The app serves static ES modules and requires no installation.
 
 To check a returned implementation, point the script at the resulting application directory. Select an existing dependency root with Playwright and its matching local Chromium. It fulfills browser requests from that directory on a loopback URL.
 
