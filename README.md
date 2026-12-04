@@ -10,7 +10,7 @@ Globally (user scope) for both Claude Code and Codex, from GitHub:
 git clone https://github.com/tohachan/agent-plugins && agent-plugins/scripts/install.sh
 ```
 
-`scripts/install.sh` registers the `agent-plugins` marketplace and installs every plugin in it with each runtime's own CLI (`claude plugin …`, `codex plugin …`). Flags: `--claude` or `--codex` for one runtime only (with neither, a runtime whose CLI is missing is skipped), `--local [PATH]` to install from a checkout instead of GitHub (this one when `PATH` is omitted), `--ref REF` to pin the GitHub source, `--plugin NAME` for one plugin, `--dry-run` to print the commands. Running it again changes nothing; run it again after `git pull` to update. A marketplace of the same name registered from another source is switched to the requested one.
+`scripts/install.sh` registers the `agent-plugins` marketplace and installs every plugin in it with each runtime's own CLI (`claude plugin …`, `codex plugin …`). Flags: `--claude` or `--codex` for one runtime only (with neither, a runtime whose CLI is missing is skipped), `--local [PATH]` to install from a checkout instead of GitHub (this one when `PATH` is omitted), `--ref REF` to pin the GitHub source, `--plugin NAME` for one plugin, `--dry-run` to print the commands. Run the installer again to refresh a matching Git registration and install the selected plugins. Without an explicit ref it follows the revision already configured for that repository. An explicit ref must match the registration. The installer checks each selected runtime before changing either. For a conflicting source or revision, use a separate `CODEX_HOME` or `CLAUDE_CONFIG_DIR`. In Claude Code you can also open one session with `claude --plugin-dir /path/to/checkout/plugins/<name>`.
 
 By hand, the same thing is:
 
@@ -30,7 +30,7 @@ A `--local` install loads in place in Claude Code (edits take effect at the next
 | Plugin | Version | What it does |
 | --- | --- | --- |
 | [backend-architecture](plugins/backend-architecture/README.md) | 0.6.0 | Backend audit (triage by default, `--full` for the scored protocol), design with an assumptions registry and single-area rule lookup: 13 technical areas with opt-in domain review (`--domain on`), calibrated severities and a validated JSON report. |
-| [fe-architecture](plugins/fe-architecture/README.md) | 0.1.0 | Twelve frontend skills for architecture, UI, API contracts, testing, slice documentation and optional workflows, with project-configured checks. |
+| [fe-architecture](plugins/fe-architecture/README.md) | 0.2.0 | Twelve frontend skills for architecture, UI, API contracts, testing, slice documentation and optional workflows, with project-configured checks. |
 
 ## Conventions
 

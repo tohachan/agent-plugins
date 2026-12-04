@@ -6,8 +6,8 @@
 # With neither --claude nor --codex both runtimes are installed, and a runtime whose CLI is
 # missing is skipped with a warning; a runtime named explicitly is required. The source is the
 # GitHub repository by default; --local installs from a checkout (this one when PATH is omitted).
-# Running it again changes nothing. A marketplace already added under the same name from another
-# source is removed and added again from the requested one.
+# Existing registrations must match the requested source and any explicit ref. To try another
+# revision alongside an existing registration, use a separate CODEX_HOME or CLAUDE_CONFIG_DIR.
 set -euo pipefail
 
 MARKETPLACE=agent-plugins
@@ -57,71 +57,53 @@ run() {
   [ "$dry_run" -eq 1 ] || "$@"
 }
 
-# Print the source a marketplace of this name is registered from, normalised to a local path or
-# owner/repo; empty when it is not registered. $1 is claude|codex, stdin the CLI's JSON listing.
-registered_source() {
-  python3 -c '
-import json, os, re, sys
-runtime, name = sys.argv[1], sys.argv[2]
-try: data = json.load(sys.stdin)
-except ValueError: sys.exit(0)
-items = data if runtime == "claude" else data.get("marketplaces", [])
-for m in items:
-    if m.get("name") != name: continue
-    if runtime == "claude":
-        kind, value = m.get("source"), m.get("path") or m.get("repo") or m.get("url") or ""
-    else:
-        src = m.get("marketplaceSource") or {}
-        kind, value = src.get("sourceType"), src.get("source", "")
-    if kind in ("directory", "local", "file"): print("path:" + os.path.realpath(value))
-    else:
-        g = re.search(r"github\.com[:/]([^/]+/[^/.]+)", value)
-        print("repo:" + (g.group(1) if g else value).lower())
-' "$1" "$MARKETPLACE"
-}
-
-if [ -n "$local_path" ]; then want_source="path:$local_path"; source_arg=$local_path
-else want_source="repo:$(printf %s "$GITHUB_REPO" | tr '[:upper:]' '[:lower:]')"; source_arg=$GITHUB_REPO
-fi
-
-install_runtime() { # $1 claude|codex
-  local rt=$1 have
+source_arg=${local_path:-$GITHUB_REPO}
+runtimes=()
+actions=()
+claude_installed=''
+# Inspect every selected runtime before changing any of them.
+for rt in claude codex; do
+  if [[ $rt = claude && $want_claude = 0 || $rt = codex && $want_codex = 0 ]]; then continue; fi
   if ! command -v "$rt" >/dev/null 2>&1; then
-    if [ "$explicit" -gt 0 ]; then echo "install.sh: $rt CLI not found" >&2; return 1; fi
-    echo "== $rt: CLI not found, skipped"; return 0
+    if [ "$explicit" -gt 0 ]; then echo "install.sh: $rt CLI not found" >&2; exit 1; fi
+    echo "== $rt: CLI not found, skipped"
+    continue
   fi
-  echo "== $rt"
-  have=$("$rt" plugin marketplace list --json 2>/dev/null | registered_source "$rt" || true)
-  if [ -n "$have" ] && [ "$have" != "$want_source" ]; then
-    echo "marketplace $MARKETPLACE is registered from ${have#*:}; switching to ${want_source#*:}"
-    run "$rt" plugin marketplace remove "$MARKETPLACE"
-    have=''
+  action=$("$rt" plugin marketplace list --json |
+    python3 "$REPO_ROOT/scripts/marketplace-state.py" "$rt" "$MARKETPLACE" "$GITHUB_REPO" "$local_path" "$ref")
+  if [ "$rt" = claude ]; then
+    claude_installed=$(claude plugin list --json | python3 -c '
+import json, sys
+for plugin in json.load(sys.stdin):
+    if plugin["scope"] == "user":
+        print(plugin["id"])')
   fi
-  if [ -z "$have" ]; then
-    if [ -n "$ref" ]; then
-      if [ "$rt" = codex ]; then run codex plugin marketplace add "$source_arg" --ref "$ref"
-      else run claude plugin marketplace add "$source_arg#$ref"; fi
-    else
-      run "$rt" plugin marketplace add "$source_arg"
-    fi
-  elif [ -z "$local_path" ]; then
-    # A Git source is a snapshot; refresh it so an install picks up the current version.
-    if [ "$rt" = codex ]; then run codex plugin marketplace upgrade "$MARKETPLACE"
-    else run claude plugin marketplace update "$MARKETPLACE"; fi
-  else
-    echo "marketplace $MARKETPLACE already registered from ${have#*:}"
-  fi
-  local p
-  for p in "${plugins[@]}"; do
-    if [ "$rt" = codex ]; then run codex plugin add "$p@$MARKETPLACE"
-    else run claude plugin install "$p@$MARKETPLACE" --scope user; fi
-  done
-}
+  runtimes+=("$rt")
+  actions+=("$action")
+done
 
-status=0
-[ "$want_claude" -eq 0 ] || install_runtime claude || status=1
-[ "$want_codex" -eq 0 ] || install_runtime codex || status=1
-if [ "$status" -eq 0 ] && [ "$dry_run" -eq 0 ]; then
+for i in "${!runtimes[@]}"; do
+  rt=${runtimes[i]}
+  echo "== $rt"
+  case ${actions[i]} in
+    add)
+      if [ -z "$ref" ]; then run "$rt" plugin marketplace add "$source_arg"
+      elif [ "$rt" = claude ]; then run claude plugin marketplace add "$source_arg#$ref"
+      else run codex plugin marketplace add "$source_arg" --ref "$ref"; fi
+      ;;
+    refresh)
+      if [ "$rt" = claude ]; then run claude plugin marketplace update "$MARKETPLACE"
+      else run codex plugin marketplace upgrade "$MARKETPLACE"; fi
+      ;;
+    reuse) echo "marketplace $MARKETPLACE already registered from $local_path" ;;
+  esac
+  for p in "${plugins[@]}"; do
+    id="$p@$MARKETPLACE"
+    if [ "$rt" = codex ]; then run codex plugin add "$id"
+    elif grep -Fxq -- "$id" <<< "$claude_installed"; then run claude plugin update "$id" --scope user
+    else run claude plugin install "$id" --scope user; fi
+  done
+done
+if [ "$dry_run" -eq 0 ]; then
   echo "Done. Start a new Claude Code or Codex session (or /reload-plugins in Claude Code) to load the skills."
 fi
-exit "$status"
