@@ -1,0 +1,33 @@
+{
+  "sourceDir": "src",
+  "aliases": { "@/": "src" },
+  "layers": ["shared", "entities", "features", "widgets", "pages", "app"],
+  "slicedLayers": ["entities", "features", "widgets", "pages"],
+  "compositionLayers": ["pages", "widgets"],
+  "domainLayers": ["entities", "features"],
+  "featureLayers": ["features"],
+  "uiDir": "shared/ui",
+  "apiDir": "shared/api",
+  "utilsDir": "shared/utils",
+  "helperSegments": ["utils", "model", "mappers", "selectors", "validators"],
+  "generated": [],
+  "ignores": ["build/**", "storybook-static/**", ".react-router/**", "coverage/**", "test-results/**", "playwright-report/**"],
+  "fixtures": ["**/*.{stories,spec,test}.*", "**/__tests__/**", "**/__mocks__/**"],
+  "checkClasses": true,
+  "reactHooks": true,
+  "specSuffixes": [".spec.ts", ".spec.tsx"],
+  "featureApiSegment": "api",
+  "controls": {
+    "elements": {
+      "button": "Button", "dialog": "Dialog", "label": "Label", "progress": "Progress",
+      "select": "Select", "table": "Table", "textarea": "Textarea"
+    },
+    "inputs": {
+      "button": "Button", "submit": "Button", "reset": "Button",
+      "checkbox": "Checkbox", "radio": "RadioGroup", "range": "Slider"
+    },
+    "inputFallback": "Input",
+    "confirmation": "AlertDialog",
+    "select": { "multiple": false, "listbox": false }
+  }
+}

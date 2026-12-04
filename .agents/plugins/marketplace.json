@@ -17,6 +17,19 @@
       "category": "Developer Tools",
       "description": "Audit defaults to a triage of top risks, a full audit adds coverage inventory and scores, design records assumptions and validation; domain review opt-in.",
       "version": "0.6.0"
+    },
+    {
+      "name": "fe-architecture",
+      "source": {
+        "source": "local",
+        "path": "./plugins/fe-architecture"
+      },
+      "policy": {
+        "installation": "AVAILABLE"
+      },
+      "category": "Developer Tools",
+      "description": "Apply project-selected frontend architecture, UI, service and verification rules through twelve skills and configurable checks.",
+      "version": "0.2.0"
     }
   ]
 }

@@ -1,0 +1,257 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Frontend architecture project profile",
+  "type": "object",
+  "properties": {
+    "$schema": {"type": "string", "minLength": 1},
+    "version": {"const": 1},
+    "modules": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "architecture",
+          "typescript",
+          "ui",
+          "tokens",
+          "i18n",
+          "routes",
+          "ssr",
+          "api",
+          "codegen",
+          "state",
+          "storybook",
+          "slice-docs",
+          "testing",
+          "performance",
+          "workflow",
+          "operations"
+        ]
+      },
+      "uniqueItems": true
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "architecture": {
+          "type": "object",
+          "properties": {
+            "style": {"type": "string", "minLength": 1},
+            "routeEntry": {"type": "string", "minLength": 1},
+            "publicEntry": {"type": "string", "minLength": 1}
+          },
+          "additionalProperties": false
+        },
+        "typescript": {
+          "type": "object",
+          "properties": {
+            "config": {"type": "string", "minLength": 1},
+            "typeOnlyImports": {"type": "boolean"}
+          },
+          "additionalProperties": false
+        },
+        "ui": {
+          "type": "object",
+          "properties": {
+            "variantHelper": {"type": "string", "minLength": 1},
+            "iconLibrary": {"type": "string", "minLength": 1},
+            "formOwnsDraft": {"type": "boolean"},
+            "narrowFirst": {"type": "boolean"},
+            "responsibilityReviewLines": {"type": "integer", "minimum": 1}
+          },
+          "additionalProperties": false
+        },
+        "tokens": {
+          "type": "object",
+          "properties": {
+            "themeFile": {"type": "string", "minLength": 1},
+            "modes": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true}
+          },
+          "additionalProperties": false
+        },
+        "i18n": {
+          "type": "object",
+          "properties": {
+            "locales": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+            "defaultLocale": {"type": "string", "minLength": 1},
+            "dictionaryPattern": {"type": "string", "minLength": 1},
+            "localeSources": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true}
+          },
+          "additionalProperties": false
+        },
+        "routes": {
+          "type": "object",
+          "properties": {
+            "registry": {"type": "string", "minLength": 1},
+            "paths": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+            "pageOwnsNavigation": {"type": "boolean"},
+            "errorRecovery": {"type": "string", "minLength": 1}
+          },
+          "additionalProperties": false
+        },
+        "ssr": {
+          "type": "object",
+          "properties": {
+            "entry": {"type": "string", "minLength": 1},
+            "vary": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+            "cacheControl": {"type": "string", "minLength": 1},
+            "streamTimeoutMs": {"type": "integer", "minimum": 1},
+            "abortGraceMs": {"type": "number", "minimum": 0}
+          },
+          "additionalProperties": false
+        },
+        "api": {
+          "type": "object",
+          "properties": {
+            "services": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+            "fixtures": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+            "requestLimitKiB": {"type": "integer", "minimum": 1},
+            "upstreamTimeoutMs": {"type": "integer", "minimum": 1},
+            "targetSchemes": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true}
+          },
+          "additionalProperties": false
+        },
+        "codegen": {
+          "type": "object",
+          "properties": {
+            "schema": {"type": "string", "minLength": 1},
+            "outputs": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true}
+          },
+          "additionalProperties": false
+        },
+        "state": {
+          "type": "object",
+          "properties": {
+            "provider": {"type": "string", "minLength": 1},
+            "store": {"type": "string", "minLength": 1},
+            "library": {"type": "string", "minLength": 1}
+          },
+          "additionalProperties": false
+        },
+        "storybook": {
+          "type": "object",
+          "properties": {
+            "catalog": {"type": "string", "minLength": 1},
+            "index": {"type": "string", "minLength": 1},
+            "accessibility": {"type": "string", "minLength": 1}
+          },
+          "additionalProperties": false
+        },
+        "slice-docs": {
+          "type": "object",
+          "properties": {"filename": {"type": "string", "pattern": "^(?!\\.{1,2}$)[^/\\\\]+$"}},
+          "additionalProperties": false
+        },
+        "testing": {
+          "type": "object",
+          "properties": {
+            "unit": {"type": "string", "minLength": 1},
+            "service": {"type": "string", "minLength": 1},
+            "browser": {"type": "string", "minLength": 1},
+            "colocateComponentTests": {"type": "boolean"},
+            "localOnly": {"type": "boolean"}
+          },
+          "additionalProperties": false
+        },
+        "performance": {
+          "type": "object",
+          "properties": {
+            "assets": {"type": "string", "minLength": 1},
+            "javascriptKiB": {"type": "number", "exclusiveMinimum": 0},
+            "cssKiB": {"type": "number", "exclusiveMinimum": 0},
+            "viewportWidth": {"type": "integer", "minimum": 1},
+            "viewportHeight": {"type": "integer", "minimum": 1},
+            "coldContexts": {"type": "integer", "minimum": 1},
+            "lcpMs": {"type": "number", "exclusiveMinimum": 0},
+            "unexpectedCls": {"type": "number", "minimum": 0},
+            "interactionMs": {"type": "number", "exclusiveMinimum": 0},
+            "eventTimingThresholdMs": {"type": "number", "minimum": 0},
+            "fieldPercentile": {"type": "integer", "minimum": 1, "maximum": 100}
+          },
+          "additionalProperties": false
+        },
+        "workflow": {
+          "type": "object",
+          "properties": {"artifactLocation": {"type": "string", "minLength": 1}},
+          "additionalProperties": false
+        },
+        "operations": {
+          "type": "object",
+          "properties": {
+            "runtime": {"type": "string", "minLength": 1},
+            "packageManager": {"type": "string", "minLength": 1},
+            "lockfile": {"type": "string", "minLength": 1},
+            "hooksPath": {"type": "string", "minLength": 1},
+            "ci": {"type": "string", "minLength": 1},
+            "production": {"type": "string", "minLength": 1}
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "checks": {
+      "type": "object",
+      "properties": {
+        "sourceDir": {"type": "string", "minLength": 1},
+        "aliases": {"type": "object", "additionalProperties": {"type": "string", "minLength": 1}},
+        "layers": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+        "slicedLayers": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+        "compositionLayers": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+        "domainLayers": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+        "featureLayers": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+        "uiDir": {"type": "string", "minLength": 1},
+        "apiDir": {"type": "string", "minLength": 1},
+        "utilsDir": {"type": "string", "minLength": 1},
+        "helperSegments": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+        "generated": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+        "ignores": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+        "fixtures": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+        "checkClasses": {"type": "boolean"},
+        "reactHooks": {"type": "boolean"},
+        "specSuffixes": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+        "featureApiSegment": {"type": "string", "minLength": 1},
+        "controls": {
+          "type": "object",
+          "properties": {
+            "elements": {"type": "object", "additionalProperties": {"type": "string", "minLength": 1}},
+            "inputs": {"type": "object", "additionalProperties": {"type": "string", "minLength": 1}},
+            "select": {
+              "type": "object",
+              "properties": {"multiple": {"type": "boolean"}, "listbox": {"type": "boolean"}},
+              "additionalProperties": false
+            },
+            "inputFallback": {"type": ["string", "null"], "minLength": 1},
+            "confirmation": {"type": ["string", "null"], "minLength": 1}
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "commands": {
+      "type": "object",
+      "properties": {
+        "install": {"type": "string", "minLength": 1},
+        "dev": {"type": "string", "minLength": 1},
+        "build": {"type": "string", "minLength": 1},
+        "start": {"type": "string", "minLength": 1},
+        "typecheck": {"type": "string", "minLength": 1},
+        "lint": {"type": "string", "minLength": 1},
+        "lintStaged": {"type": "string", "minLength": 1},
+        "unit": {"type": "string", "minLength": 1},
+        "service": {"type": "string", "minLength": 1},
+        "e2e": {"type": "string", "minLength": 1},
+        "storybook": {"type": "string", "minLength": 1},
+        "storybookBuild": {"type": "string", "minLength": 1},
+        "codegen": {"type": "string", "minLength": 1},
+        "codegenDiff": {"type": "string", "minLength": 1},
+        "bundle": {"type": "string", "minLength": 1},
+        "analyzeBundle": {"type": "string", "minLength": 1},
+        "full": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false,
+  "required": ["version", "modules"]
+}

@@ -54,22 +54,66 @@ before=$(snapshot)
 check "second run leaves the configs byte-identical" "[ \"$before\" = \"\$(snapshot)\" ]"
 check "second run adds no marketplace" "! grep -q '^+ .* plugin marketplace add' \"$WORK/run2.log\"" # test-value: ok the command trace shows a re-run registers nothing twice
 
-# 4. A marketplace registered from another source is switched to the requested one.
+# 4. A different checkout is a conflict. Both registrations and backend installs survive.
 OTHER=$WORK/other-checkout
 mkdir -p "$OTHER"
 cp -R "$ROOT/.claude-plugin" "$ROOT/.agents" "$ROOT/plugins" "$OTHER/"
-"$INSTALL" "${flags[@]}" --local "$OTHER" >"$WORK/run3.log" 2>&1 || { cat "$WORK/run3.log"; bad "switching install exits 0"; }
+before=$(snapshot)
 for rt in "${runtimes[@]}"; do
-  check "$rt marketplace now points at the other checkout" "$rt plugin marketplace list --json 2>/dev/null | grep -q '$OTHER'"
+  if "$INSTALL" "--$rt" --local "$OTHER" --plugin fe-architecture >"$WORK/conflict.log" 2>&1; then
+    bad "$rt accepted a source switch"
+  else
+    check "$rt identifies a source conflict" "grep -q 'different source or ref' '$WORK/conflict.log'"
+    check "$rt issued no mutating commands" "! grep -q '^+ ' '$WORK/conflict.log'"
+  fi
+  "$rt" plugin list --json | python3 -c '
+import json, sys
+plugins = json.load(sys.stdin)
+if isinstance(plugins, dict):
+    plugins = plugins["installed"]
+assert any(p.get("pluginId", p.get("id")) == "backend-architecture@agent-plugins" and p["enabled"] for p in plugins)'
+done
+check "source conflict preserves both configs" '[ "$before" = "$(snapshot)" ]'
+
+# Prepare a Git marketplace using only loopback-free local Git transport. The
+# native CLIs see a GitHub source and a real pin, including after a restart.
+export CLAUDE_CONFIG_DIR=$WORK/pinned-claude CODEX_HOME=$WORK/pinned-codex
+mkdir -p "$CLAUDE_CONFIG_DIR" "$CODEX_HOME"
+git -C "$OTHER" init -q -b main
+git -C "$OTHER" add -- .claude-plugin .agents plugins
+git -C "$OTHER" -c user.name=Fixture -c user.email=fixture@example.invalid \
+  -c commit.gpgsign=false commit -qm "Install fixture"
+revision=$(git -C "$OTHER" rev-parse HEAD)
+export GIT_CONFIG_COUNT=2
+export GIT_CONFIG_KEY_0="url.file://$OTHER.insteadOf" GIT_CONFIG_VALUE_0='https://github.com/tohachan/agent-plugins.git'
+export GIT_CONFIG_KEY_1="url.file://$OTHER.insteadOf" GIT_CONFIG_VALUE_1='git@github.com:tohachan/agent-plugins.git'
+export GIT_ALLOW_PROTOCOL=file GIT_TERMINAL_PROMPT=0
+out=$("$INSTALL" "${flags[@]}" --ref main --plugin backend-architecture --dry-run)
+for rt in "${runtimes[@]}"; do
+  if [ "$rt" = claude ]; then want='^+ claude plugin marketplace add tohachan/agent-plugins#main$'
+  else want='^+ codex plugin marketplace add tohachan/agent-plugins --ref main$'; fi
+  check "$rt receives the requested ref" "grep -q '$want' <<<\"\$out\""
 done
 
-# 4b. Without --local the source is the GitHub repository, and --ref reaches each CLI in its own
-#     syntax (dry run only: no network).
-out=$("$INSTALL" "${flags[@]}" --ref main --dry-run)
+# Codex is the second runtime. A conflicting Codex pin must be detected before
+# even a missing Claude registration can be created.
+if command -v codex >/dev/null; then
+  "$INSTALL" --codex --ref main --plugin backend-architecture >"$WORK/git-first.log" 2>&1
+  if "$INSTALL" "${flags[@]}" --ref "$revision" --plugin fe-architecture >"$WORK/git-conflict.log" 2>&1; then
+    bad "existing main registration accepted a different requested revision"
+  else
+    check "cross-runtime preflight writes nothing on ref conflict" "! grep -q '^+ ' '$WORK/git-conflict.log'"
+    check "second-runtime failure preserves empty Claude registration" '[ ! -e "$CLAUDE_CONFIG_DIR/settings.json" ]'
+  fi
+fi
+"$INSTALL" "${flags[@]}" --ref main --plugin backend-architecture >"$WORK/git-retry.log" 2>&1
+"$INSTALL" "${flags[@]}" --ref main --plugin backend-architecture >"$WORK/git-repeat.log" 2>&1
 for rt in "${runtimes[@]}"; do
-  if [ "$rt" = claude ]; then want='^+ claude plugin marketplace add tohachan/agent-plugins\#main$'
-  else want='^+ codex plugin marketplace add tohachan/agent-plugins --ref main$'; fi
-  check "$rt gets the GitHub source pinned to the ref" "grep -q '$want' <<<\"\$out\"" # test-value: ok the command a real run executes, per CLI syntax
+  if "$INSTALL" "--$rt" --ref "$revision" --plugin fe-architecture >"$WORK/ref-conflict.log" 2>&1; then
+    bad "$rt accepted a different pin at the same Git HEAD"
+  else
+    check "$rt rejected the pin before updating the marketplace" "grep -q 'different source or ref' '$WORK/ref-conflict.log' && ! grep -q '^+ ' '$WORK/ref-conflict.log'"
+  fi
 done
 
 # 5. A runtime named explicitly whose CLI is missing fails; an implicit one is skipped.

@@ -14,6 +14,18 @@
       "description": "Audit defaults to a triage of top risks, a full audit adds coverage inventory and scores, design records assumptions and validation; domain review opt-in.",
       "version": "0.6.0",
       "keywords": ["backend", "architecture", "audit", "system-design", "go", "nodejs"]
+    },
+    {
+      "name": "fe-architecture",
+      "source": "./plugins/fe-architecture",
+      "description": "Apply project-selected frontend architecture, UI, service and verification rules through twelve skills and configurable checks.",
+      "version": "0.2.0",
+      "keywords": [
+        "frontend",
+        "architecture",
+        "accessibility",
+        "testing"
+      ]
     }
   ]
 }
