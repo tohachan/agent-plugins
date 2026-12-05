@@ -48,6 +48,40 @@ for rt in "${runtimes[@]}"; do
   fi
 done
 
+# Verify the Figma plugin via a targeted local install and its installed CLI.
+(
+  export CLAUDE_CONFIG_DIR="$WORK/figma-claude" CODEX_HOME="$WORK/figma-codex"
+  mkdir -p "$CLAUDE_CONFIG_DIR" "$CODEX_HOME"
+  "$INSTALL" "${flags[@]}" --local "$ROOT" --plugin figma-token-sync >"$WORK/figma-install.log"
+  cp -R "$ROOT/plugins/figma-token-sync/tests/fixtures/minimal" "$WORK/consumer"
+  for rt in "${runtimes[@]}"; do
+    if [ "$rt" = claude ]; then
+      plugin_dir=$(claude plugin list --json | python3 -c '
+import json,sys
+print(next(p["installPath"] for p in json.load(sys.stdin) if p["id"]=="figma-token-sync@agent-plugins" and p["enabled"]))')
+    else
+      version=$(codex plugin list --json | python3 -c '
+import json,sys
+print(next(p["version"] for p in json.load(sys.stdin)["installed"] if p["pluginId"]=="figma-token-sync@agent-plugins" and p["enabled"]))')
+      plugin_dir="$CODEX_HOME/plugins/cache/agent-plugins/figma-token-sync/$version"
+    fi
+    test -f "$plugin_dir/skills/sync-tokens/SKILL.md"
+    test -f "$plugin_dir/skills/sync-components/SKILL.md"
+    test -f "$plugin_dir/profiles/components.schema.json"
+    (cd "$WORK" && node "$plugin_dir/scripts/components.mjs" --help &&
+      node --input-type=module - "$plugin_dir" <<'JS'
+import { pathToFileURL } from 'node:url'
+for (const name of ['component-capture', 'component-figma']) {
+  await import(pathToFileURL(process.argv[2] + '/lib/' + name + '.mjs'))
+}
+JS
+    )
+    (cd "$WORK" && node "$plugin_dir/scripts/cli.mjs" build --project "$WORK/consumer" &&
+      node "$plugin_dir/scripts/cli.mjs" check --project "$WORK/consumer")
+    echo "ok   - $rt installed Figma plugin builds consumer outside its cache"
+  done
+)
+
 # 3. A second run changes nothing.
 before=$(snapshot)
 "$INSTALL" "${flags[@]}" --local "$ROOT" >"$WORK/run2.log" 2>&1 || { cat "$WORK/run2.log"; bad "second install exits 0"; }

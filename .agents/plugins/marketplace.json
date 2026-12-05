@@ -30,6 +30,19 @@
       "category": "Developer Tools",
       "description": "Apply project-selected frontend architecture, UI, service and verification rules through twelve skills and configurable checks.",
       "version": "0.3.0"
+    },
+    {
+      "name": "figma-token-sync",
+      "source": {
+        "source": "local",
+        "path": "./plugins/figma-token-sync"
+      },
+      "policy": {
+        "installation": "AVAILABLE"
+      },
+      "category": "Developer Tools",
+      "description": "Compile design tokens, synchronize local Figma variables and styles, and synchronize profiled Storybook variants with editable Figma components through Desktop Bridge.",
+      "version": "0.3.0"
     }
   ]
 }

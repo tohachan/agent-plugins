@@ -1,0 +1,22 @@
+{
+  "name": "figma-token-sync",
+  "version": "0.3.0",
+  "description": "Compile design tokens, synchronize local Figma variables and styles, and synchronize profiled Storybook variants with editable Figma components through Desktop Bridge.",
+  "license": "MIT",
+  "keywords": [
+    "figma",
+    "design-tokens",
+    "dtcg"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Figma Token Sync",
+    "shortDescription": "Sync design tokens and Storybook components",
+    "category": "Developer Tools",
+    "defaultPrompt": [
+      "Pull tokens from the active Figma file into this project.",
+      "Preview the code-to-Figma token plan.",
+      "Compare the configured Storybook components with Figma."
+    ]
+  }
+}

@@ -1,0 +1,15 @@
+---
+name: sync-tokens
+description: Synchronize profiled DTCG tokens and local Figma styles with the project's conflict preference, preview writes and verify generated CSS and TypeScript.
+---
+
+# Sync project tokens
+
+Read the consumer's README and token profile. Use its documented npm wrappers when present, including its pre-write snapshot and validation steps. For a direct installation, invoke the [token CLI](../../scripts/cli.mjs) with `--project <root>`.
+
+1. Open the target Figma Design file and keep Desktop Bridge running. Run `status`, confirm the design file and use its key on all subsequent commands.
+2. After changing code tokens, run `build` then `check`. For a deliberate publication, inspect `plan --file-key KEY`, then run `sync --file-key KEY --prefer code`. Bootstrap an empty Figma file this way. Read back the creations and updates.
+3. For normal reconciliation use `sync --file-key KEY`. The default `figma` preference imports supported Figma changes and runs consumer checks. The optional project-root `figma-sync.json` sets `preference` to `figma`, `code` or `decision` for both domains. A token profile setting overrides the shared file, followed by the invocation's `--prefer`. In `decision` mode report the differences and await the caller's explicit choice before retrying with a side. Directional `pull` and `push` deliberately select Figma or code.
+4. Review the scoped record, skipped values, code-only items, canonical diff and generated outputs. Rebuild the real Storybook, compare components and use the component skill with the same intended side. Run the consumer's full checks after pulling.
+
+See the [ordered workflows and recovery guide](../../README.md#on-demand-sync-and-conflict-preference).

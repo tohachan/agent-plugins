@@ -1,0 +1,263 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Design token sync consumer profile",
+  "type": "object",
+  "required": [
+    "version",
+    "files",
+    "outputs",
+    "themes",
+    "figma",
+    "checks",
+    "snapshots"
+  ],
+  "properties": {
+    "preference": { "enum": ["figma", "code", "decision"] },
+    "$schema": {
+      "$ref": "#/$defs/text"
+    },
+    "version": {
+      "const": 1
+    },
+    "files": {
+      "type": "object",
+      "required": [
+        "colors-light",
+        "colors-dark",
+        "primitives",
+        "typography",
+        "effects"
+      ],
+      "properties": {
+        "colors-light": {
+          "$ref": "#/$defs/text"
+        },
+        "colors-dark": {
+          "$ref": "#/$defs/text"
+        },
+        "primitives": {
+          "$ref": "#/$defs/text"
+        },
+        "typography": {
+          "$ref": "#/$defs/text"
+        },
+        "effects": {
+          "$ref": "#/$defs/text"
+        }
+      },
+      "additionalProperties": false
+    },
+    "outputs": {
+      "type": "object",
+      "required": [
+        "css",
+        "typescript"
+      ],
+      "properties": {
+        "css": {
+          "$ref": "#/$defs/text"
+        },
+        "typescript": {
+          "$ref": "#/$defs/text"
+        }
+      },
+      "additionalProperties": false
+    },
+    "themes": {
+      "type": "object",
+      "required": [
+        "light",
+        "dark"
+      ],
+      "properties": {
+        "light": {
+          "$ref": "#/$defs/text"
+        },
+        "dark": {
+          "$ref": "#/$defs/text"
+        }
+      },
+      "additionalProperties": false
+    },
+    "figma": {
+      "type": "object",
+      "required": [
+        "collections",
+        "stylePrefixes",
+        "rootPixels",
+        "fontFallbacks",
+        "scopeRules",
+        "cssExtension",
+        "figmaExtension"
+      ],
+      "properties": {
+        "collections": {
+          "type": "object",
+          "required": [
+            "colors-light",
+            "colors-dark",
+            "primitives"
+          ],
+          "properties": {
+            "colors-light": {
+              "$ref": "#/$defs/text"
+            },
+            "colors-dark": {
+              "$ref": "#/$defs/text"
+            },
+            "primitives": {
+              "$ref": "#/$defs/text"
+            }
+          },
+          "additionalProperties": false
+        },
+        "stylePrefixes": {
+          "type": "object",
+          "required": [
+            "typography",
+            "effects"
+          ],
+          "properties": {
+            "typography": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/text"
+              },
+              "uniqueItems": true
+            },
+            "effects": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/text"
+              },
+              "uniqueItems": true
+            }
+          },
+          "additionalProperties": false
+        },
+        "rootPixels": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "fontFallbacks": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/text"
+            },
+            "uniqueItems": true,
+            "minItems": 1
+          }
+        },
+        "scopeRules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "type",
+              "scopes"
+            ],
+            "properties": {
+              "type": {
+                "enum": [
+                  "dimension",
+                  "duration",
+                  "color",
+                  "fontWeight",
+                  "fontFamily",
+                  "number"
+                ]
+              },
+              "pattern": {
+                "$ref": "#/$defs/text"
+              },
+              "scopes": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "ALL_SCOPES",
+                    "TEXT_CONTENT",
+                    "CORNER_RADIUS",
+                    "WIDTH_HEIGHT",
+                    "GAP",
+                    "ALL_FILLS",
+                    "FRAME_FILL",
+                    "SHAPE_FILL",
+                    "TEXT_FILL",
+                    "STROKE_COLOR",
+                    "STROKE_FLOAT",
+                    "EFFECT_FLOAT",
+                    "EFFECT_COLOR",
+                    "OPACITY",
+                    "COLOR_OPACITY",
+                    "FONT_FAMILY",
+                    "FONT_STYLE",
+                    "FONT_WEIGHT",
+                    "FONT_SIZE",
+                    "LINE_HEIGHT",
+                    "LETTER_SPACING",
+                    "PARAGRAPH_SPACING",
+                    "PARAGRAPH_INDENT"
+                  ]
+                },
+                "uniqueItems": true
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "cssExtension": {
+          "$ref": "#/$defs/text"
+        },
+        "figmaExtension": {
+          "$ref": "#/$defs/text"
+        }
+      },
+      "additionalProperties": false
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/text"
+        },
+        "minItems": 1
+      }
+    },
+    "snapshots": {
+      "$ref": "#/$defs/text"
+    },
+    "bridge": {
+      "type": "object",
+      "required": [
+        "command",
+        "args"
+      ],
+      "properties": {
+        "command": {
+          "$ref": "#/$defs/text"
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "generatedNotice": {
+      "$ref": "#/$defs/text"
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    }
+  }
+}

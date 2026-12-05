@@ -1,0 +1,198 @@
+import { faceWeight } from './style-values.mjs'
+import { applyStyles, prepareStyles } from './plugin-styles.mjs'
+
+// These functions run inside Desktop Bridge. Pass all inputs as data to figma_execute.
+async function snapshot(figma) {
+  const [collections, variables, textStyles, effectStyles] = await Promise.all([
+    figma.variables.getLocalVariableCollectionsAsync(),
+    figma.variables.getLocalVariablesAsync(),
+    figma.getLocalTextStylesAsync(),
+    figma.getLocalEffectStylesAsync(),
+  ])
+  // Figma exposes many properties through getters. Copy them before crossing the bridge.
+  const pick = (object, keys) => {
+    const result = {}
+    for (const key of keys) result[key] = object[key]
+    return result
+  }
+  const styleKeys = ['id', 'name', 'description', 'boundVariables']
+  return {
+    fileKey: figma.fileKey || null,
+    fileName: figma.root.name,
+    collections: collections.map(c => pick(c, ['id', 'name', 'defaultModeId', 'modes'])),
+    variables: variables.map(v => pick(v, [
+      'id', 'name', 'variableCollectionId', 'resolvedType', 'description', 'scopes', 'valuesByMode',
+    ])),
+    textStyles: textStyles.map(s => pick(s, styleKeys.concat([
+      'fontName', 'fontSize', 'lineHeight', 'letterSpacing', 'textCase', 'textDecoration',
+      'paragraphIndent', 'paragraphSpacing', 'hangingPunctuation', 'hangingList', 'listSpacing',
+      'leadingTrim', 'textWrapStyle',
+    ]))),
+    effectStyles: effectStyles.map(s => pick(s, styleKeys.concat(['effects']))),
+  }
+}
+
+export function snapshotCode() {
+  return `return (${snapshot})(figma)`
+}
+
+function orderedVariables(variables) {
+  if (!Array.isArray(variables)) throw new Error('Expected an array of variables')
+  const key = ({ collection, name }) => JSON.stringify([collection, name])
+  const entries = new Map()
+  const validName = name => typeof name === 'string' && name.trim().length > 0
+  const rgba = value => value && ['r', 'g', 'b', 'a'].every(
+    part => Number.isFinite(value[part]) && value[part] >= 0 && value[part] <= 1,
+  )
+  const types = new Map([
+    ['COLOR', rgba], ['FLOAT', Number.isFinite],
+    ['STRING', value => typeof value === 'string'], ['BOOLEAN', value => typeof value === 'boolean'],
+  ])
+  for (const item of variables) {
+    if (!validName(item.name) || !validName(item.collection)) throw new Error('Missing token or collection name')
+    const path = key(item)
+    if (entries.has(path)) throw new Error(`Duplicate token ${path}`)
+    if (typeof item.description !== 'string' || !Array.isArray(item.scopes) ||
+        !item.scopes.every(validName) || new Set(item.scopes).size !== item.scopes.length) {
+      throw new Error(`Expected a description and explicit scopes for ${path}`)
+    }
+    const check = types.get(item.resolvedType)
+    if (!check || !(item.value?.alias || check(item.value))) throw new Error(`Invalid value for ${path}`)
+    entries.set(path, item)
+  }
+  const visiting = new Set()
+  const sorted = new Set()
+  function visit(item) {
+    if (sorted.has(item)) return
+    if (visiting.has(item)) throw new Error(`Alias cycle at ${key(item)}`)
+    visiting.add(item)
+    if (item.value?.alias) {
+      const target = entries.get(key(item.value.alias))
+      if (!target || target.resolvedType !== item.resolvedType) throw new Error(`Invalid alias at ${key(item)}`)
+      visit(target)
+    }
+    visiting.delete(item)
+    sorted.add(item)
+  }
+  for (const item of variables) visit(item)
+  return [...sorted]
+}
+
+async function apply(figma, fileKey, variables, styles, prepare, writeStyles, baseline, read, fontWeight) {
+  if (figma.fileKey !== fileKey) throw new Error('Active file differs from the snapshot')
+  const [collections, existing] = await Promise.all([
+    figma.variables.getLocalVariableCollectionsAsync(),
+    figma.variables.getLocalVariablesAsync(),
+  ])
+  const paths = new Map()
+  const groups = new Map()
+  const path = item => JSON.stringify([item.collection, item.name])
+  for (const item of variables) {
+    const matches = collections.filter(c => c.name === item.collection)
+    const collection = matches[0]
+    if (matches.length > 1 || (collection && collection.modes.length !== 1) ||
+        (item.collectionId && (!collection || collection.id !== item.collectionId))) {
+      throw new Error('Ambiguous, changed or multi-mode collection: ' + item.collection)
+    }
+    groups.set(item.collection, collection)
+    const found = collection ? existing.filter(v => v.variableCollectionId === collection.id && v.name === item.name) : []
+    const variable = found[0]
+    if (found.length > 1 || (variable && variable.resolvedType !== item.resolvedType) ||
+        (item.id && (!variable || variable.id !== item.id)) ||
+        (variable && variable.valuesByMode[collection.defaultModeId] === undefined)) {
+      throw new Error('Ambiguous or changed variable: ' + path(item))
+    }
+    paths.set(path(item), variable)
+  }
+  function equalValue(current, value) {
+    if (current === value) return true
+    if (typeof current === 'number' && typeof value === 'number') return Math.fround(current) === Math.fround(value)
+    if (!current || !value || typeof current !== 'object' || typeof value !== 'object') return false
+    if (value.type === 'VARIABLE_ALIAS') return value.type === current.type && value.id === current.id
+    return ['r', 'g', 'b', 'a'].every(ch => {
+      const before = ch === 'a' && current[ch] === undefined ? 1 : current[ch]
+      return Math.fround(before) === Math.fround(value[ch])
+    })
+  }
+  const styleEdits = await prepare(figma, styles, fontWeight)
+  if (baseline) {
+    const current = await read(figma)
+    // Perform the final snapshot check inside the same bridge call as the writes.
+    const normalize = value => JSON.stringify(value, (_, v) => {
+      if (!v || typeof v !== 'object' || Array.isArray(v)) return v
+      const object = {}
+      for (const key of Object.keys(v).sort()) object[key] = v[key]
+      return object
+    })
+    if (normalize(current) !== normalize(baseline)) throw new Error('Figma changed after the snapshot. Take a fresh snapshot.')
+  }
+  let result
+  let created = 0
+  let updated = 0
+  const rollback = []
+  try {
+    for (const item of variables) {
+      let collection = groups.get(item.collection)
+      if (!collection) {
+        collection = figma.variables.createVariableCollection(item.collection)
+        groups.set(item.collection, collection)
+        rollback.push(() => collection.remove())
+      }
+      const mode = collection.defaultModeId
+      let variable = paths.get(path(item))
+      const wasExisting = Boolean(variable)
+      if (!wasExisting) {
+        variable = figma.variables.createVariable(item.name, collection, item.resolvedType)
+        paths.set(path(item), variable)
+        rollback.push(() => variable.remove())
+        created++
+      }
+      const value = item.value && item.value.alias
+        ? figma.variables.createVariableAlias(paths.get(path(item.value.alias))) : item.value
+      const previous = variable.valuesByMode[mode]
+      const oldScopes = variable.scopes
+      const oldDescription = variable.description
+      const changeValue = !equalValue(previous, value)
+      const changeScopes = oldScopes.length !== item.scopes.length || oldScopes.some(s => !item.scopes.includes(s))
+      const changeDescription = oldDescription !== item.description
+      if (changeValue) {
+        variable.setValueForMode(mode, value)
+        if (wasExisting) rollback.push(() => variable.setValueForMode(mode, previous))
+      }
+      if (changeScopes) {
+        variable.scopes = item.scopes
+        if (wasExisting) rollback.push(() => { variable.scopes = oldScopes })
+      }
+      if (changeDescription) {
+        variable.description = item.description
+        if (wasExisting) rollback.push(() => { variable.description = oldDescription })
+      }
+      if (wasExisting && (changeValue || changeScopes || changeDescription)) updated++
+    }
+    result = await writeStyles(figma, styleEdits, rollback)
+  } catch (error) {
+    const failures = []
+    for (const undo of rollback.reverse()) {
+      try { undo() } catch (undoError) { failures.push(String(undoError)) }
+    }
+    if (failures.length) throw new Error(String(error) + '; rollback incomplete: ' + failures.join(', '))
+    throw error
+  }
+  return { fileKey, created, updated, unchanged: variables.length - created - updated, styles: result }
+}
+
+export function pushCode({ fileKey, variables, styles = [] }, baseline = null) {
+  if (typeof fileKey !== 'string' || !fileKey.trim()) throw new Error('Missing snapshot file key')
+  const sorted = orderedVariables(variables)
+  // Parse JSON as data in the plugin, including names, descriptions and string values.
+  const names = new Set()
+  for (const style of styles) {
+    const key = JSON.stringify([style.kind, style.name])
+    if (!['typography', 'shadow'].includes(style.kind) || !style.name || names.has(key)) {
+      throw new Error('Invalid or duplicate local style ' + key)
+    }
+    names.add(key)
+  }
+  const encode = data => 'JSON.parse(' + JSON.stringify(JSON.stringify(data)) + ')'
+  return `return (${apply})(figma, ${JSON.stringify(fileKey)}, ${encode(sorted)}, ${encode(styles)}, ${prepareStyles}, ${applyStyles}, ${encode(baseline)}, ${snapshot}, ${faceWeight})`
+}

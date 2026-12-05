@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "files": {
+    "colors-light": "design/day.json",
+    "colors-dark": "design/night.json",
+    "primitives": "design/scale.json",
+    "typography": "design/fonts.json",
+    "effects": "design/elevation.json"
+  },
+  "outputs": {
+    "css": "build/theme.css",
+    "typescript": "build/theme.ts"
+  },
+  "themes": {
+    "light": ":root",
+    "dark": "[data-scheme=\"night\"]"
+  },
+  "figma": {
+    "collections": {
+      "colors-light": "Day",
+      "colors-dark": "Night",
+      "primitives": "Scale"
+    },
+    "stylePrefixes": {
+      "typography": [
+        "Type/"
+      ],
+      "effects": [
+        "Elevation/"
+      ]
+    },
+    "rootPixels": 20,
+    "fontFallbacks": {},
+    "scopeRules": [
+      {
+        "type": "color",
+        "scopes": [
+          "FRAME_FILL"
+        ]
+      },
+      {
+        "type": "dimension",
+        "scopes": [
+          "GAP"
+        ]
+      }
+    ],
+    "cssExtension": "example.styles",
+    "figmaExtension": "example.design"
+  },
+  "checks": [],
+  "snapshots": ".local/snapshots"
+}

@@ -1,0 +1,10 @@
+{
+  "gutter": {
+    "$description": "Spacing scale.",
+    "$type": "dimension",
+    "$value": {
+      "unit": "rem",
+      "value": 1
+    }
+  }
+}

@@ -31,6 +31,7 @@ A `--local` install loads in place in Claude Code (edits take effect at the next
 | --- | --- | --- |
 | [backend-architecture](plugins/backend-architecture/README.md) | 0.6.0 | Backend audit (triage by default, `--full` for the scored protocol), design with an assumptions registry and single-area rule lookup: 13 technical areas with opt-in domain review (`--domain on`), calibrated severities and a validated JSON report. |
 | [fe-architecture](plugins/fe-architecture/README.md) | 0.3.0 | Twelve frontend skills for architecture, UI, API contracts, testing, slice documentation and optional workflows, with project-configured checks. |
+| [figma-token-sync](plugins/figma-token-sync/README.md) | 0.3.0 | Compile DTCG tokens, sync local Figma variables and styles, and synchronize profiled Storybook variants with editable Figma components through Desktop Bridge. |
 
 ## Conventions
 

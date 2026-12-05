@@ -1,0 +1,14 @@
+{
+  "accent": {
+    "$description": "Action fill.",
+    "$type": "color",
+    "$value": {
+      "colorSpace": "srgb",
+      "components": [
+        1,
+        0.4,
+        0
+      ]
+    }
+  }
+}
