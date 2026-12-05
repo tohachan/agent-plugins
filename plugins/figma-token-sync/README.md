@@ -2,29 +2,59 @@
 
 Build CSS and TypeScript from DTCG tokens, exchange local Figma variables and styles, and publish editable components from selected Storybook stories. Requires Node 24.15 or later. The build and drift check use Node built-ins and work offline.
 
-## Install and connect
+## Quick start with a standalone token project
 
-From the local marketplace checkout, run `scripts/install.sh --local --plugin figma-token-sync`. Claude Code and Codex load the `sync-tokens` and `sync-components` skills from their installed plugin. The same CLI runs directly from a pinned checkout or a copy of this plugin directory under consumer tooling. Vendor the whole plugin directory, including `scripts/`, `lib/`, `profiles/schema.json` and the license. This gives local npm scripts and CI a versioned executable independent of an agent cache.
-
-Bridge commands use the separate [southleft/figma-console-mcp](https://github.com/southleft/figma-console-mcp) Local Mode server and its Figma Desktop Bridge development plugin. The tested upstream revision is `d06223f3a9e45763bfd9abcf53c25b47b3519939` (2.5.1, MIT). Use the manifest in the permanent upstream checkout. Open the target Figma Design file, run the plugin and leave its panel open. Set the profile's `bridge.command` and `bridge.args` to launch the upstream local stdio server from the consumer directory. For example, `{"command":"node","args":["/absolute/path/to/figma-console-mcp/dist/local.js"]}`. The bridge uses loopback WebSockets, normally on port 9223. The Plugin API operations used here work without a REST credential.
-
-## Adopt a profile
-
-1. Choose a matching [example profile](examples/factory-inspector.json) or the [minimal fixture](tests/fixtures/minimal/figma-token-sync.json). Save it under the consumer root as `figma-token-sync.json`. The [JSON Schema](profiles/schema.json) describes every field. Name canonical files and generated outputs relative to that root. Give the light and dark palettes distinct real collection names, declare primitive scopes, and list the text/effect style namespaces the project owns. Configure the commands that should validate a pull as arrays of executable and arguments.
-2. Keep the consumer's canonical design tokens and existing CSS/TS import paths. As a pilot, copy the current consumer tree into an isolated working directory including relevant uncommitted sources. Exclude local credentials and previous sync records. Run the new build there and compare its CSS, typed exports, both themes and application checks with the originals.
-3. Point existing npm scripts at this CLI. For example, with the pinned plugin at `tooling/figma-token-sync`, set `tokens:build` to `node tooling/figma-token-sync/scripts/cli.mjs build --project .`. Configure `tokens:check`, `tokens:plan`, `tokens:pull` and `tokens:push` similarly. Retain the consumer's Storybook imports, stories, toolbar, and commands such as `npm run check`. Record the canonical location, skill name and consumer checks in its agent instructions.
-4. For rollback, restore the previous npm command bindings and the pre-pilot canonical files, then rebuild with the original consumer tooling. A code rollback only affects the checkout. Use the saved raw Figma snapshot to review and reconcile a previous Figma write before another push.
-
-For the Factory Inspector pilot, start in an isolated copy with the working tree's canonical files, generated artifacts, package lock and tests. Save their current outputs before changing npm bindings. After installing dependencies using the consumer's lockfile and copying this plugin into `tooling/figma-token-sync/`, run:
+From the root of an `agent-plugins` checkout, run these commands in a shell with Node 24.15 or later. They copy a [minimal project](tests/fixtures/minimal) with five DTCG documents and its own profile into a new directory.
 
 ```sh
-cp tooling/figma-token-sync/examples/factory-inspector.json figma-token-sync.json
-node tooling/figma-token-sync/scripts/cli.mjs check --project .
-npm run tokens:build
-npm run check
+plugin_dir="$PWD/plugins/figma-token-sync"
+demo_dir=$(mktemp -d)
+cp -R "$plugin_dir/tests/fixtures/minimal/." "$demo_dir/"
+node "$plugin_dir/scripts/cli.mjs" build --project "$demo_dir"
+node "$plugin_dir/scripts/cli.mjs" check --project "$demo_dir"
 ```
 
-The first check compares the old generated files against the new compiler before overwriting them. Verify that the npm scripts call the vendored CLI and that the consumer gate covers both Storybook themes. Repeat build/check using the minimal fixture to exercise different names and paths without Storybook. For a live pilot, use a separate Figma Design file, pin its key, push twice and pull. The second push should report zero changes; compare the canonical files byte-for-byte after that pull. Change one managed variable in the test file and pull again to verify its reported path and CSS value.
+The build writes `build/theme.css` and `build/theme.ts` under `$demo_dir`. Change the accent color in `design/day.json` there and run `check` again to see the stale-output error. Run `build` followed by `check` to update and verify both files.
+
+## Connect the example to Figma Desktop
+
+Use the same shell as the quick start. Install the tested [southleft/figma-console-mcp](https://github.com/southleft/figma-console-mcp) revision in a permanent directory so Figma can keep using the imported development plugin. If you already have this revision built, set `bridge_dir` to that checkout and skip the installation commands.
+
+```sh
+bridge_dir="$HOME/.mcp-servers/figma-console-mcp"
+mkdir -p "$HOME/.mcp-servers"
+git clone https://github.com/southleft/figma-console-mcp.git "$bridge_dir"
+git -C "$bridge_dir" checkout --detach d06223f3a9e45763bfd9abcf53c25b47b3519939
+(cd "$bridge_dir" && npm ci && npm run build:local)
+```
+
+Open your target design file in Figma Desktop. In **Plugins → Development → Import plugin from manifest…**, select `figma-desktop-bridge/manifest.json` inside `$bridge_dir`. Run **Figma Desktop Bridge** and keep its panel open in that file. The Local Mode server uses loopback WebSockets, normally on port 9223. This sync uses the Plugin API and works without a REST credential.
+
+Add the built server entry point to the example profile and check the responding file name and key. The CLI launches the server over stdio.
+
+```sh
+node --input-type=commonjs - "$demo_dir/figma-token-sync.json" "$bridge_dir/dist/local.js" <<'NODE'
+const fs = require('node:fs')
+const [file, server] = process.argv.slice(2)
+const profile = JSON.parse(fs.readFileSync(file, 'utf8'))
+profile.bridge = { command: 'node', args: [server] }
+fs.writeFileSync(file, JSON.stringify(profile, null, 2) + '\n')
+NODE
+node "$plugin_dir/scripts/cli.mjs" status --project "$demo_dir"
+```
+
+To preview a write, use `plan --project "$demo_dir" --file-key KEY` with the same CLI and the key returned by `status`. See [on-demand sync](#on-demand-sync-and-conflict-preference) for the first write and subsequent updates.
+
+## Adopt the plugin in your project
+
+From the marketplace checkout, run `scripts/install.sh --local --plugin figma-token-sync` to install the skills for Claude Code and Codex. For local npm scripts and CI, use a pinned checkout or vendor the entire plugin directory, including its license.
+
+1. Copy the [minimal token profile](tests/fixtures/minimal/figma-token-sync.json) to your project root. Adjust its input paths, generated CSS and TypeScript paths, collection names, scopes, local style prefixes and validation commands. The [profile reference](profiles/README.md) describes the fields. For live sync, configure the server entry point as above.
+2. Run `build` and `check` against the project's canonical files in an isolated copy. For an existing token system, save the current artifacts first and compare them with the generated files. Verify that the project's existing imports and theme selectors work with both themes.
+3. Point the project's build and sync commands at the pinned CLI. Keep Storybook imports, stories, toolbar and project checks in the consumer. Record the canonical location, skill names and checks in the project's agent instructions.
+4. For a live pilot, use a separate design file, pin its key, push twice, then pull. The second push should report zero changes. Compare canonical files before and after the pull. Change one managed variable in the pilot file and pull again to verify the reported path and CSS value.
+
+**Factory Inspector integration example.** The [Factory Inspector profile](examples/factory-inspector.json) shows how an existing project preserves its CSS/TypeScript output paths, typography and local validation commands. Its `tooling/figma/server.mjs` launcher belongs to that project. Other projects can use the upstream server directly as shown above. To roll back a migration, restore the original npm bindings and the pre-pilot canonical files, then rebuild. Use the saved Figma snapshot to review and reconcile any changes already written to the file.
 
 ## Commands
 

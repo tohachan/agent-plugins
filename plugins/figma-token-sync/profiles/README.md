@@ -1,6 +1,6 @@
 # Consumer profile v1
 
-Place `figma-token-sync.json` at the project root, or pass its project-relative path with `--profile`. The [schema](schema.json) describes required fields. Paths always start at the consumer root given to `--project`, including when the CLI is invoked from an installed plugin. A [Factory Inspector profile](../examples/factory-inspector.json) preserves its existing public outputs. A [smaller fixture](../tests/fixtures/minimal/figma-token-sync.json) uses a different directory layout, theme selector and Figma naming convention.
+Place `figma-token-sync.json` at the project root, or pass its project-relative path with `--profile`. The [schema](schema.json) describes required fields. Paths always start at the consumer root given to `--project`, including when the CLI is invoked from an installed plugin. Try the [minimal example](../tests/fixtures/minimal/figma-token-sync.json) with the [quick start](../README.md#quick-start-with-a-standalone-token-project). The [Factory Inspector profile](../examples/factory-inspector.json) shows a consumer with its own output paths and bridge launcher.
 
 | Field | Meaning |
 | --- | --- |
