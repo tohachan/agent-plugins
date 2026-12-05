@@ -1,0 +1,7 @@
+{
+  "name": "figma-token-sync",
+  "version": "0.1.0",
+  "description": "Compile design tokens and synchronize scoped Figma variables and local styles through Desktop Bridge.",
+  "license": "MIT",
+  "keywords": ["figma", "design-tokens", "dtcg"]
+}

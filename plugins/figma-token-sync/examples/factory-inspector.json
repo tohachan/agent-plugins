@@ -1,0 +1,143 @@
+{
+  "version": 1,
+  "files": {
+    "colors-light": "tokens/canonical/colors-light.tokens.json",
+    "colors-dark": "tokens/canonical/colors-dark.tokens.json",
+    "primitives": "tokens/canonical/primitives.tokens.json",
+    "typography": "tokens/canonical/typography.tokens.json",
+    "effects": "tokens/canonical/effects.tokens.json"
+  },
+  "outputs": {
+    "css": "src/shared/styles/tokens.css",
+    "typescript": "src/shared/tokens/index.ts"
+  },
+  "themes": {
+    "light": ":root",
+    "dark": "[data-theme=\"dark\"], .dark"
+  },
+  "figma": {
+    "collections": {
+      "colors-light": "colors-light",
+      "colors-dark": "colors-dark",
+      "primitives": "primitives"
+    },
+    "stylePrefixes": {
+      "typography": [
+        "text/"
+      ],
+      "effects": [
+        "effect/"
+      ]
+    },
+    "rootPixels": 16,
+    "fontFallbacks": {
+      "monospace": [
+        "Menlo",
+        "Roboto Mono"
+      ],
+      "sans-serif": [
+        "Arial",
+        "Inter"
+      ],
+      "serif": [
+        "Times New Roman"
+      ]
+    },
+    "scopeRules": [
+      {
+        "type": "color",
+        "pattern": "^teal$",
+        "scopes": [
+          "FRAME_FILL",
+          "SHAPE_FILL",
+          "TEXT_FILL"
+        ]
+      },
+      {
+        "type": "color",
+        "pattern": "ink|foreground|label|^on-",
+        "scopes": [
+          "TEXT_FILL",
+          "SHAPE_FILL"
+        ]
+      },
+      {
+        "type": "color",
+        "pattern": "line|border|focus|ring|input|grid",
+        "scopes": [
+          "STROKE_COLOR"
+        ]
+      },
+      {
+        "type": "color",
+        "scopes": [
+          "FRAME_FILL",
+          "SHAPE_FILL"
+        ]
+      },
+      {
+        "type": "fontFamily",
+        "scopes": [
+          "FONT_FAMILY"
+        ]
+      },
+      {
+        "type": "fontWeight",
+        "scopes": [
+          "FONT_WEIGHT"
+        ]
+      },
+      {
+        "type": "dimension",
+        "pattern": "^space-",
+        "scopes": [
+          "GAP"
+        ]
+      },
+      {
+        "type": "dimension",
+        "pattern": "^corner-|^radius$",
+        "scopes": [
+          "CORNER_RADIUS"
+        ]
+      },
+      {
+        "type": "dimension",
+        "pattern": "^type-",
+        "scopes": [
+          "FONT_SIZE"
+        ]
+      },
+      {
+        "type": "dimension",
+        "pattern": "^(rule|ring-width)$",
+        "scopes": [
+          "STROKE_FLOAT"
+        ]
+      },
+      {
+        "type": "dimension",
+        "scopes": [
+          "WIDTH_HEIGHT"
+        ]
+      }
+    ],
+    "cssExtension": "org.factory-inspector.css",
+    "figmaExtension": "org.factory-inspector.figma"
+  },
+  "checks": [
+    [
+      "npm",
+      "run",
+      "check"
+    ]
+  ],
+  "snapshots": ".figma-sync",
+  "bridge": {
+    "command": "node",
+    "args": [
+      "tooling/figma/server.mjs"
+    ]
+  },
+  "generatedNotice": "Generated from tokens/canonical by npm run tokens:build."
+}

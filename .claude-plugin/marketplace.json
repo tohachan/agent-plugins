@@ -26,6 +26,17 @@
         "accessibility",
         "testing"
       ]
+    },
+    {
+      "name": "figma-token-sync",
+      "source": "./plugins/figma-token-sync",
+      "keywords": [
+        "figma",
+        "design-tokens",
+        "dtcg"
+      ],
+      "description": "Compile design tokens and synchronize scoped Figma variables and local styles through Desktop Bridge.",
+      "version": "0.1.0"
     }
   ]
 }
