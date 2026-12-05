@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0
+
+- Retain local variable bindings for text style font size, pixel line height and individual inner or drop shadow colors through pull, replay and push. The canonical extension identifies the field, collection role and token path, plus the unit for line height.
+- Generate CSS and TypeScript from bound variable values, including fixed colors in separate Starter collections and theme-dependent colors in a shared palette. Diagnostics identify the affected style and unsupported binding field.
+
 ## 0.4.0
 
 - Initialize a consumer project with the token CLI and replay a recorded Desktop Bridge snapshot during offline validation.

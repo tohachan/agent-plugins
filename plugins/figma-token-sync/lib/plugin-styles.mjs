@@ -1,5 +1,5 @@
 // Serialized into the Desktop Bridge sandbox along with the variable batch.
-export async function prepareStyles(figma, plans, fontWeight) {
+export async function prepareStyles(figma, plans, fontWeight, variableFor, existingById) {
   if (!plans.length) return []
   const [textStyles, effectStyles, fonts] = await Promise.all([
     figma.getLocalTextStylesAsync(), figma.getLocalEffectStylesAsync(),
@@ -34,16 +34,55 @@ export async function prepareStyles(figma, plans, fontWeight) {
       await figma.loadFontAsync(face)
       if (style && !equal(style.fontName, face)) await figma.loadFontAsync(style.fontName)
     }
-    const changes = Object.keys(fields).filter(key => !style || !equal(style[key], fields[key]))
-    if (style && changes.some(key => style.boundVariables && style.boundVariables[key])) {
-      throw new Error('Resolve the existing variable binding before updating ' + plan.name)
+    const bindings = plan.bindings ?? {}
+    // Compare the alias identity, not its current materialized value. A shared palette
+    // can resolve differently on another node, and this batch may update the variable.
+    function bindingMatches(alias, target) {
+      return target ? Boolean(alias) && alias.id === variableFor(target)?.id : !alias
     }
-    edits.push({ style, name: plan.name, text, fields, changes })
+    function effectsMatch(current, desired) {
+      if (current.length !== desired.length) return false
+      return desired.every((layer, i) => {
+        const original = current[i]
+        const target = bindings['effects.' + i + '.color']
+        if (!bindingMatches(original.boundVariables?.color, target)) return false
+        return Object.keys(layer).every(field =>
+          (field === 'color' && target) || equal(original[field], layer[field]))
+      })
+    }
+    const previousBindings = {}
+    for (const [field, alias] of Object.entries(style?.boundVariables ?? {})) {
+      // EffectStyle's "effects" list is an aggregate of the per-layer aliases.
+      if (!text && field === 'effects') continue
+      if (!text || !['lineHeight', 'fontSize'].includes(field)) {
+        throw new Error('Unsupported variable binding at ' + plan.name + '.' + field)
+      }
+      const previous = existingById.get(alias.id)
+      if (!previous) throw new Error('Unknown variable binding at ' + plan.name + '.' + field)
+      previousBindings[field] = previous
+    }
+    for (const [i, layer] of (style?.effects ?? []).entries()) {
+      for (const field of Object.keys(layer.boundVariables ?? {})) {
+        if (field !== 'color' || !['DROP_SHADOW', 'INNER_SHADOW'].includes(layer.type)) {
+          throw new Error('Unsupported variable binding at ' + plan.name + '.effects.' + i + '.' + field)
+        }
+      }
+    }
+    const changes = Object.keys(fields).filter(key => {
+      if (!style) return true
+      if (key === 'effects') return !effectsMatch(style.effects, fields.effects)
+      if (key === 'fontSize' || key === 'lineHeight') {
+        if (!bindingMatches(style.boundVariables?.[key], bindings[key])) return true
+        if (bindings[key]) return key === 'lineHeight' && style.lineHeight.unit !== fields.lineHeight.unit
+      }
+      return !equal(style[key], fields[key])
+    })
+    edits.push({ style, name: plan.name, text, fields, changes, bindings, previousBindings })
   }
   return edits
 }
 
-export async function applyStyles(figma, edits, rollback) {
+export async function applyStyles(figma, edits, rollback, variableFor) {
   const counts = { created: 0, updated: 0, unchanged: 0 }
   for (const edit of edits) {
     let style = edit.style
@@ -57,8 +96,31 @@ export async function applyStyles(figma, edits, rollback) {
     else counts.unchanged++
     for (const key of edit.changes) {
       const before = style[key]
-      style[key] = edit.fields[key]
-      if (edit.style) rollback.push(() => { style[key] = before })
+      const target = edit.bindings[key]
+      const previous = edit.previousBindings[key]
+      if (target || previous) {
+        // Save both pieces before the first mutation; setting a literal can clear its binding.
+        if (edit.style) rollback.push(() => {
+          if (style.boundVariables?.[key]) style.setBoundVariable(key, null)
+          style[key] = before
+          if (previous) style.setBoundVariable(key, previous)
+        })
+        if (previous) style.setBoundVariable(key, null)
+        style[key] = edit.fields[key]
+        if (target) style.setBoundVariable(key, variableFor(target))
+      } else {
+        let value = edit.fields[key]
+        if (key === 'effects') {
+          value = value.map((effect, i) => {
+            const binding = edit.bindings['effects.' + i + '.color']
+            // DTCG shadows render behind the node. Figma exposes this flag only on DROP_SHADOW.
+            const layer = effect.type === 'DROP_SHADOW' ? { ...effect, showShadowBehindNode: true } : effect
+            return binding ? figma.variables.setBoundVariableForEffect(layer, 'color', variableFor(binding)) : layer
+          })
+        }
+        style[key] = value
+        if (edit.style) rollback.push(() => { style[key] = before })
+      }
     }
   }
   return counts

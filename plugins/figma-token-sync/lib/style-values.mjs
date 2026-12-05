@@ -18,7 +18,10 @@ export function typography(style) {
   const spacing = style.letterSpacing
   const line = style.lineHeight
   // DTCG typography has no italic, variable-axis, paragraph or decoration fields.
-  if (style.fontName?.variationSettings || Object.keys(style.boundVariables ?? {}).length ||
+  const axes = style.fontName?.variationSettings ?? {}
+  const customAxis = Object.entries(axes).some(([axis, value]) =>
+    !(axis === 'slnt' && value === 0 || axis === 'wght' && value === faceWeight(style.fontName.style)))
+  if (customAxis ||
       style.textCase && style.textCase !== 'ORIGINAL' || style.textDecoration && style.textDecoration !== 'NONE' ||
       style.leadingTrim && style.leadingTrim !== 'NONE' || style.textWrapStyle && style.textWrapStyle !== 'AUTO' ||
       style.paragraphIndent || style.paragraphSpacing || style.hangingList || style.hangingPunctuation || style.listSpacing) return
@@ -37,8 +40,7 @@ export function typography(style) {
 export function shadows(style) {
   if (!style.effects.length || style.effects.some(effect =>
     !['DROP_SHADOW', 'INNER_SHADOW'].includes(effect.type) || effect.visible === false ||
-    effect.blendMode && effect.blendMode !== 'NORMAL' || effect.showShadowBehindNode === false ||
-    Object.keys(effect.boundVariables ?? {}).length)) return
+    effect.blendMode && effect.blendMode !== 'NORMAL' || effect.showShadowBehindNode === false)) return
   return style.effects.map(effect => ({
     color: rgba(effect.color), offsetX: px(effect.offset.x), offsetY: px(effect.offset.y),
     blur: px(effect.radius), spread: px(effect.spread ?? 0), inset: effect.type === 'INNER_SHADOW',

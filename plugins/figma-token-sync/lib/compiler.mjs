@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { cssColor } from './color.mjs'
+import { validateStyleBinding, validateTextMetrics } from './style-bindings.mjs'
 import { canonicalNames, projectPath } from './profile.mjs'
 import { writeProjectFiles } from './files.mjs'
 
@@ -79,7 +80,7 @@ function render(type, value, component) {
     case 'duration': return length(value, ['ms', 's'])
     case 'fontWeight': return normalizeFontWeight(value)
     case 'typography': {
-      const part = (name, fieldType) => component(fieldType, value[name])
+      const part = (name, fieldType) => component(fieldType, value[name], name)
       // CSS font shorthand cannot contain letter-spacing. Expose the tracking separately.
       const font = part('fontWeight', 'fontWeight') + ' ' + part('fontSize', 'dimension') + '/' +
         part('lineHeight', 'number') + ' ' + part('fontFamily', 'fontFamily')
@@ -88,44 +89,119 @@ function render(type, value, component) {
     case 'shadow': {
       const layers = Array.isArray(value) ? value : [value]
       if (!layers.length) throw new Error('Expected at least one shadow layer')
-      return layers.map(layer => {
+      return layers.map((layer, index) => {
         if (typeof layer === 'string' && reference.test(layer)) return component('shadow', layer)
         if (!object(layer) || (layer.inset !== undefined && typeof layer.inset !== 'boolean')) {
           throw new Error('Invalid shadow layer')
         }
         const dimensions = ['offsetX', 'offsetY', 'blur', 'spread'].map(key => component('dimension', layer[key]))
-        return [...(layer.inset ? ['inset'] : []), ...dimensions, component('color', layer.color)].join(' ')
+        return [...(layer.inset ? ['inset'] : []), ...dimensions, component('color', layer.color, 'effects.' + index + '.color')].join(' ')
       }).join(', ')
     }
     default: throw new Error('Unsupported token type ' + type)
   }
 }
 
-function compileTheme(profile, documents, theme) {
-  const entries = new Map()
-  collect(documents['colors-light'], '', entries)
-  const overrides = new Map()
-  if (theme === 'dark') {
-    collect(documents['colors-dark'], '', overrides)
-    for (const [path, token] of overrides) entries.set(path, token)
+function tokenGroups(documents) {
+  const groups = new Map()
+  for (const [role, doc] of Object.entries(documents)) {
+    const tokens = new Map()
+    const expected = { 'colors-light': 'color', 'colors-dark': 'color', typography: 'typography', effects: 'shadow' }[role]
+    collect(doc, '', tokens, undefined, expected)
+    groups.set(role, tokens)
   }
-  for (const [path, token] of entries) {
-    if (token.$type !== 'color') throw new Error('Expected color token at ' + path)
+  return groups
+}
+
+// A Figma binding addresses a physical variable. Starter palettes with the same path
+// can have different IDs. A shared Figma collection instead follows the active mode.
+function physicalVariable(groups, sharedPalette, theme, role, path) {
+  const lookup = (group, name) => {
+    if (sharedPalette && group !== 'primitives') {
+      const dark = theme === 'dark' && groups.get('colors-dark').get(name)
+      return dark || groups.get('colors-light').get(name)
+    }
+    return groups.get(group)?.get(name)
   }
+  const token = lookup(role, path)
+  if (!token) return
+  let current = token
+  const visited = new Set()
+  while (typeof current.$value === 'string' && reference.test(current.$value)) {
+    if (visited.has(current)) throw new Error('Token alias cycle in bound variable ' + path)
+    visited.add(current)
+    const next = reference.exec(current.$value)[1]
+    const roles = role === 'colors-dark' ? ['colors-dark', 'colors-light', 'primitives'] : ['colors-light', 'primitives']
+    role = roles.find(candidate => lookup(candidate, next))
+    current = role && lookup(role, next)
+    if (!current || current.$type !== token.$type) throw new Error('Invalid bound variable alias ' + next)
+  }
+  return { token, value: current.$value }
+}
+
+function compileTheme(profile, groups, theme) {
+  const entries = new Map(groups.get('colors-light'))
+  const overrides = theme === 'dark' ? groups.get('colors-dark') : new Map()
+  for (const [path, token] of overrides) entries.set(path, token)
   for (const group of sharedNames) {
-    const expected = { typography: 'typography', effects: 'shadow' }[group]
-    collect(documents[group], '', entries, undefined, expected)
+    for (const [path, token] of groups.get(group)) {
+      if (entries.has(path)) throw new Error('Duplicate token ' + path)
+      entries.set(path, token)
+    }
   }
   const cssName = path => path.replaceAll('.', '-')
   const resolved = new Map()
   const resolving = new Set()
+
+  function boundFields(path, token, useReferences) {
+    const extension = token.$extensions?.[profile.figma.figmaExtension]
+    const bindings = extension?.bindings
+    const metrics = extension?.textMetrics
+    const bound = new Map()
+    if (metrics !== undefined) {
+      if (token.$type !== 'typography') throw new Error('textMetrics requires a typography token')
+      validateTextMetrics(metrics, bindings, path)
+      if (metrics.lineHeight) bound.set('lineHeight', metrics.lineHeight.value + 'px')
+      if (metrics.letterSpacing) bound.set('letterSpacing', (metrics.letterSpacing.value / 100) + 'em')
+    }
+    if (bindings === undefined) return bound
+    const layers = Array.isArray(token.$value) ? token.$value : [token.$value]
+    if (!object(bindings)) throw new Error('Expected a style bindings object')
+    for (const [field, record] of Object.entries(bindings)) {
+      const target = physicalVariable(groups, profile.figma.modes, theme, record?.role, record?.path)
+      validateStyleBinding(token.$type, field, record, layers.length, target?.token.$type, path)
+      const layer = /^effects\.(\d+)\.color$/.exec(field)
+      if (!object(layer ? layers[Number(layer[1])] : token.$value)) {
+        throw new Error(field + ': a style binding requires explicit composite fields')
+      }
+      if (target.token.$extensions?.[profile.figma.cssExtension]?.expression !== undefined) {
+        throw new Error(field + ': bound variable has a browser-only expression')
+      }
+      const type = target.token.$type
+      const literal = render(type, target.value)
+      const activeRole = record.role === 'primitives' || profile.figma.modes || record.role === 'colors-' + theme
+      const useVar = useReferences && activeRole && formatted(record.path, false) === literal
+      let css = useVar ? 'var(--' + cssName(record.path) + ')' : literal
+      if (type === 'number') {
+        const unit = record.unit === 'PERCENT' ? '%' : 'px'
+        css = useVar ? 'calc(' + css + ' * 1' + unit + ')' : css + unit
+      }
+      bound.set(field, css)
+    }
+    return bound
+  }
 
   function formatted(path, useReferences) {
     if (!useReferences && resolved.has(path)) return resolved.get(path)
     if (resolving.has(path)) throw new Error('Token alias cycle at ' + path)
     const token = entries.get(path)
     resolving.add(path)
-    function component(type, value) {
+    let bound
+    function component(type, value, field) {
+      if (bound.has(field)) {
+        component(type, value) // Validate the portable DTCG fallback as well.
+        return bound.get(field)
+      }
       const target = typeof value === 'string' && reference.exec(value)?.[1]
       if (!target) return render(type, value, component)
       if (!entries.has(target)) throw new Error('Missing alias target ' + target)
@@ -138,6 +214,7 @@ function compileTheme(profile, documents, theme) {
         : 'var(--' + name + ')'
     }
     try {
+      bound = boundFields(path, token, useReferences)
       let result = component(token.$type, token.$value)
       const expression = token.$extensions?.[profile.figma.cssExtension]?.expression
       if (expression !== undefined) {
@@ -176,12 +253,13 @@ function compileTheme(profile, documents, theme) {
 }
 
 export function compileTokens(profile, documents) {
-  const light = compileTheme(profile, documents, 'light')
-  const dark = compileTheme(profile, documents, 'dark')
+  const groups = tokenGroups(documents)
+  const light = compileTheme(profile, groups, 'light')
+  const dark = compileTheme(profile, groups, 'dark')
   const rule = (selector, scheme, entries) => selector + ' {\n  color-scheme: ' + scheme + ';\n' +
     entries.map(([name, value]) => '  --' + name + ': ' + value + ';').join('\n') + '\n}\n'
   // Custom properties resolve inherited var() at the declaration site. Rebind affected aliases on a nested dark subtree.
-  const overrides = [...dark.css].filter(([name]) => dark.overrides.has(name) || dark.values.get(name) !== light.values.get(name))
+  const overrides = [...dark.css].filter(([name]) => dark.overrides.has(name) || dark.css.get(name) !== light.css.get(name) || dark.values.get(name) !== light.values.get(name))
   const notice = profile.generatedNotice ?? 'Generated by figma-token-sync.'
   const css = '/* ' + notice + ' */\n' + rule(profile.themes.light, 'light', [...light.css]) + '\n' +
     rule(profile.themes.dark, 'dark', overrides)

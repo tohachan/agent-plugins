@@ -16,4 +16,6 @@ For a new consumer, run `init --project <root>`, review the generated profile, a
 
 Use the profile's collection strategy. For shared palettes verify that both configured mode names already exist and check the per-mode plan against the intended local collection. See [theme collection mapping](../../profiles/theme-modes.md).
 
+When a managed text or effect style uses variables, inspect the binding entries in its canonical extension and compare the variable IDs in the snapshot and read-back. Check that a bound line height uses pixels before pushing to Figma. Review the layer index for each bound shadow color. See [local style variable bindings](../../profiles/README.md#local-style-variable-bindings).
+
 See the [ordered workflows and recovery guide](../../README.md#on-demand-sync-and-conflict-preference).

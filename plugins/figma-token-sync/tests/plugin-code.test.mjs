@@ -44,7 +44,7 @@ function fixture() {
     const result = await runInNewContext('(async function(){' + script + '})()', { figma })
     return JSON.parse(JSON.stringify(result))
   }
-  return { collections, variables, run }
+  return { collections, variables, run, figma }
 }
 
 const base = {
@@ -200,4 +200,92 @@ test('creating an aliased variable in two existing modes allocates a single phys
   const conflict = rows.map((v, i) => i ? v : {...v, description: 'Only Light'})
   assert.throws(() => code(conflict), /shared variable metadata/)
   assert.equal(collections.length, 1)
+})
+
+function styleFixture() {
+  const state = fixture()
+  const { figma } = state
+  const texts = [], shadows = []
+  const fontName = { family: 'Inter', style: 'Regular' }
+  figma.getLocalTextStylesAsync = async () => texts
+  figma.getLocalEffectStylesAsync = async () => shadows
+  figma.listAvailableFontsAsync = async () => [{ fontName }]
+  figma.loadFontAsync = async () => {}
+  figma.createTextStyle = () => {
+    const style = {
+      id: 'style-' + texts.length, fontName, fontSize: 12, lineHeight: { unit: 'AUTO' }, boundVariables: {},
+      setBoundVariable(field, variable) {
+        if (variable) {
+          assert.equal(variable.resolvedType, 'FLOAT')
+          this.boundVariables[field] = figma.variables.createVariableAlias(variable)
+        } else delete this.boundVariables[field]
+      },
+      remove: () => texts.splice(texts.indexOf(style), 1),
+    }
+    texts.push(style)
+    return style
+  }
+  figma.createEffectStyle = () => {
+    const style = {
+      id: 'effect-' + shadows.length, effects: [],
+      get boundVariables() { return { effects: this.effects.flatMap(e => e.boundVariables?.color ?? []) } },
+      remove: () => shadows.splice(shadows.indexOf(style), 1),
+    }
+    shadows.push(style)
+    return style
+  }
+  figma.variables.setBoundVariableForEffect = (effect, field, variable) => {
+    assert.equal(variable.resolvedType, 'COLOR')
+    assert.equal(field, 'color')
+    if (effect.type === 'INNER_SHADOW') assert.equal('showShadowBehindNode' in effect, false)
+    return { ...effect, boundVariables: { color: figma.variables.createVariableAlias(variable) } }
+  }
+  return { ...state, texts, shadows }
+}
+
+test('serialized batch creates and rebinds text and individual shadow fields, and restores their bindings after a failure', async () => {
+  const { run, texts, shadows, figma, variables } = styleFixture()
+  const leading = { ...base, name: 'leading', value: 24 }, size = { ...base, name: 'size', value: 16 }
+  const ink = { ...base, collection: 'theme-dark', name: 'ink', resolvedType: 'COLOR', value: { r: 0.5, g: 0.25, b: 0, a: 1 }}
+  const equalInk = { ...ink, collection: 'theme-light' }
+  const target = v => ({ collection: v.collection, name: v.name })
+  const textStyle = {
+    name: 'Body', kind: 'typography', families: ['Inter'], weight: 400,
+    fields: { fontSize: 16, lineHeight: { unit: 'PIXELS', value: 24 }, description: 'Body style' },
+    bindings: { fontSize: target(size), lineHeight: target(leading) },
+  }
+  const drop = { type: 'DROP_SHADOW', color: ink.value, radius: 4, offset: { x: 0, y: 1 }, spread: 0, visible: true, blendMode: 'NORMAL' }
+  const shadowStyle = {
+    name: 'Popup', kind: 'shadow', fields: { effects: [drop, { ...drop, type: 'INNER_SHADOW' }] },
+    bindings: { 'effects.0.color': target(ink), 'effects.1.color': target(equalInk) },
+  }
+  const rows = [leading, size, ink, equalInk]
+  const write = styles => pushCode({ fileKey: 'test', variables: rows, styles })
+  const styles = [textStyle, shadowStyle]
+  const other = figma.createTextStyle()
+  other.name = 'Outside'
+  other.boundVariables = { fontWeight: { type: 'VARIABLE_ALIAS', id: 'unmanaged' }}
+  assert.equal((await run(write(styles))).styles.created, 2)
+  const body = texts[1], popup = shadows[0]
+  const textAlias = name => figma.variables.createVariableAlias(variables.find(v => v.name === name))
+  assert.deepEqual(body.boundVariables, { fontSize: textAlias('size'), lineHeight: textAlias('leading') })
+  const light = popup.effects[1].boundVariables.color, dark = popup.effects[0].boundVariables.color
+  assert.notEqual(light.id, dark.id)
+  assert.equal(popup.effects[0].showShadowBehindNode, true)
+  assert.equal((await run(write(styles))).styles.unchanged, 2)
+
+  const replacement = { ...shadowStyle, bindings: { 'effects.0.color': target(equalInk) } }
+  assert.equal((await run(write([replacement]))).styles.updated, 1)
+  assert.equal(popup.effects[0].boundVariables.color.id, light.id)
+  assert.equal(popup.effects[1].boundVariables, undefined)
+
+  const before = await run(snapshotCode())
+  const failing = { ...shadowStyle, fields: { effects: [{ ...drop, radius: 8 }] }, bindings: { 'effects.0.color': target(ink) }}
+  figma.variables.setBoundVariableForEffect = () => { throw Error('effect bind failed') }
+  await assert.rejects(run(write([{ ...textStyle, bindings: { lineHeight: target(size) }}, failing])), /effect bind failed/)
+  assert.deepEqual(await run(snapshotCode()), before)
+  assert.throws(() => write([{ ...textStyle, fields: { ...textStyle.fields, lineHeight: {unit:'PERCENT',value:150} } }]), /Body.lineHeight.*PIXELS/)
+  assert.throws(() => write([{ ...textStyle, bindings: { fontSize: target(ink) }}]), /Body.fontSize/)
+  assert.throws(() => write([{ ...shadowStyle, bindings: { 'effects.3.color': target(ink) }}]), /Popup.effects.3.color/)
+  assert.equal(other.boundVariables.fontWeight.id, 'unmanaged')
 })

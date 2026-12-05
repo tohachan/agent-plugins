@@ -1,3 +1,4 @@
+import { validateNativeLineHeight } from './style-bindings.mjs'
 import { sameVariableValue } from './color.mjs'
 import { faceWeight } from './style-values.mjs'
 import { applyStyles, prepareStyles } from './plugin-styles.mjs'
@@ -115,7 +116,9 @@ async function apply(figma, fileKey, variables, styles, prepare, writeStyles, ba
     }
     paths.set(path(item), variable)
   }
-  const styleEdits = await prepare(figma, styles, fontWeight)
+  const variableFor = binding => paths.get(path(binding))
+  const existingById = new Map(existing.map(variable => [variable.id, variable]))
+  const styleEdits = await prepare(figma, styles, fontWeight, variableFor, existingById)
   if (baseline) {
     const current = await read(figma)
     // Perform the final snapshot check inside the same bridge call as the writes.
@@ -170,7 +173,7 @@ async function apply(figma, fileKey, variables, styles, prepare, writeStyles, ba
       }
       if (wasExisting && (changeValue || changeScopes || changeDescription)) updated.add(variable.id)
     }
-    result = await writeStyles(figma, styleEdits, rollback)
+    result = await writeStyles(figma, styleEdits, rollback, variableFor)
   } catch (error) {
     const failures = []
     for (const undo of rollback.reverse()) {
@@ -187,12 +190,24 @@ export function pushCode({ fileKey, variables, styles = [] }, baseline = null) {
   const sorted = orderedVariables(variables)
   // Parse JSON as data in the plugin, including names, descriptions and string values.
   const names = new Set()
+  const byPath = new Map(sorted.map(v => [JSON.stringify([v.collection, v.name]), v]))
   for (const style of styles) {
     const key = JSON.stringify([style.kind, style.name])
     if (!['typography', 'shadow'].includes(style.kind) || !style.name || names.has(key)) {
       throw new Error('Invalid or duplicate local style ' + key)
     }
     names.add(key)
+    for (const [field, binding] of Object.entries(style.bindings ?? {})) {
+      const layer = /^effects\.(0|[1-9]\d*)\.color$/.exec(field)
+      if (style.kind === 'typography' && field === 'lineHeight') validateNativeLineHeight(style.fields.lineHeight?.unit, style.name)
+      let expectedType
+      if (style.kind === 'typography' && ['fontSize', 'lineHeight'].includes(field)) expectedType = 'FLOAT'
+      if (style.kind === 'shadow' && layer && style.fields.effects?.[Number(layer[1])]) expectedType = 'COLOR'
+      const variable = binding && byPath.get(JSON.stringify([binding.collection, binding.name]))
+      if (!expectedType || !variable || variable.resolvedType !== expectedType || (binding.id && binding.id !== variable.id)) {
+        throw new Error('Invalid style binding at ' + style.name + '.' + field)
+      }
+    }
   }
   const encode = data => 'JSON.parse(' + JSON.stringify(JSON.stringify(data)) + ')'
   return `return (${apply})(figma, ${JSON.stringify(fileKey)}, ${encode(sorted)}, ${encode(styles)}, ${prepareStyles}, ${applyStyles}, ${encode(baseline)}, ${snapshot}, ${faceWeight}, ${sameVariableValue})`

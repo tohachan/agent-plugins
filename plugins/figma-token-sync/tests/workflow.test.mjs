@@ -153,3 +153,42 @@ test('Figma and decision preferences can reconcile metadata that is invalid to p
   assert.deepEqual(json(darkPath), original)
   assert.equal((await syncProject('sync', profile, bridge, 'figma')).status, 'equal')
 })
+
+test('code-preferred sync refreshes bound line-height fallback and converges after a primitive edit', async t => {
+  const profile = consumer(t)
+  for (const file of Object.values(profile.files)) writeFileSync(join(profile.projectRoot, file), '{}')
+  const live = structuredClone(before)
+  live.textStyles.push({ name: 'Type/Body', id: 'body', fontName: {family:'Inter', style:'Regular'}, fontSize: 16,
+    lineHeight: {unit:'PIXELS',value:40}, letterSpacing: {unit:'PIXELS',value:0},
+    boundVariables: { lineHeight: {type:'VARIABLE_ALIAS',id:'v'} } })
+  const bridge = {
+    status: {connected:true},
+    snapshot: async () => structuredClone(live),
+    apply: async plan => {
+      live.variables[0].valuesByMode.m = plan.variables[0].value
+      return { updated: 1 }
+    },
+  }
+  await syncProject('pull', profile, bridge)
+  const path = join(profile.projectRoot, profile.files.primitives)
+  const edited = json(path)
+  edited.gutter.$value.value = 32
+  writeFileSync(path, JSON.stringify(edited))
+  const typePath = join(profile.projectRoot, profile.files.typography)
+  const valid = json(typePath)
+  const incompatible = structuredClone(valid)
+  incompatible.type.body.$extensions[profile.figma.figmaExtension].bindings.lineHeight = {
+    role: 'primitives', path: 'relative', unit: 'PERCENT',
+  }
+  writeFileSync(typePath, JSON.stringify(incompatible))
+  writeFileSync(path, JSON.stringify({ ...edited, relative: { $type: 'number', $description: '', $value: 150 } }))
+  await assert.rejects(syncProject('push', profile, bridge), /Type\/Body.lineHeight: Figma variable bindings require PIXELS/)
+  assert.equal(live.variables[0].valuesByMode.m, 40)
+  writeFileSync(path, JSON.stringify(edited))
+  writeFileSync(typePath, JSON.stringify(valid))
+  const sync = await syncProject('sync', profile, bridge, 'code')
+  assert.deepEqual(sync.refreshedStyleFallbacks, ['typography'])
+  assert.equal(json(join(profile.projectRoot, profile.files.typography)).type.body.$value.lineHeight, 2)
+  assert.equal((await syncProject('sync', profile, bridge, 'code')).status, 'equal')
+  assert.equal((await syncProject('sync', profile, bridge, 'figma')).status, 'equal')
+})

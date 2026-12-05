@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import { px, rgba, sameVariableValue } from './color.mjs'
 import { normalizeFontWeight } from './compiler.mjs'
+import { physicalStyleBindings, validateNativeLineHeight, validateStyleBinding, validateTextMetrics } from './style-bindings.mjs'
 import { shadows, typography } from './style-values.mjs'
 
 const resolvedTypes = { color: 'COLOR', dimension: 'FLOAT', number: 'FLOAT', duration: 'FLOAT', fontWeight: 'FLOAT', fontFamily: 'STRING' }
@@ -134,7 +135,7 @@ function stylePlan(section, value, settings) {
         lineHeight: { value: value.lineHeight * 100, unit: 'PERCENT' } },
     }
   }
-  const layers = Array.isArray(value) ? value : [value]
+  const layers = [value].flat(Infinity)
   return { fields: { effects: layers.map(layer => ({
     type: layer.inset ? 'INNER_SHADOW' : 'DROP_SHADOW', visible: true, blendMode: 'NORMAL',
     radius: dim(layer.blur, settings), spread: dim(layer.spread, settings), color: dtColor(layer.color),
@@ -144,6 +145,115 @@ function stylePlan(section, value, settings) {
 
 function sourceName(path, token, settings) {
   return token.$extensions?.[settings.figmaExtension]?.name ?? path.replaceAll('.', '/')
+}
+
+// Translate exact collection/variable identities into the canonical path selected by the profile.
+function captureStyleBindings(style, kind, raw, positions, previous, settings) {
+  const records = {}
+  for (const [field, id] of Object.entries(raw)) {
+    const preferred = previous?.[field]?.role
+    const target = [preferred, 'primitives', 'colors-light', 'colors-dark'].map(role => positions.get(names(id, role))).find(Boolean)
+    if (!target) throw new Error(style.name + '.' + field + ': external or unmanaged variable ' + id)
+    const role = settings.modes && preferred === 'colors-dark' && target.section === 'colors-light' ? preferred : target.section
+    const record = { role, path: target.path }
+    if (field === 'lineHeight') record.unit = style.lineHeight?.unit
+    validateStyleBinding(kind, field, record, style.effects?.length, target.type, style.name)
+    records[field] = record
+  }
+  return records
+}
+
+function projectStyleBindings(plan, token, section, index, settings, byPath, label) {
+  const extension = token.$extensions?.[settings.figmaExtension]
+  const records = extension?.bindings
+  validateTextMetrics(extension?.textMetrics, records, label)
+  Object.assign(plan.fields, extension?.textMetrics)
+  if (records === undefined) return
+  if (!records || typeof records !== 'object' || Array.isArray(records)) throw new Error(label + ': expected style binding map')
+  for (const [field, record] of Object.entries(records)) {
+    const target = index.all.get(record?.role)?.get(record?.path)
+    validateStyleBinding(styleKinds[section], field, record, plan.fields.effects?.length, target?.$type, label)
+    if (skipCSS(target, settings)) throw new Error(label + '.' + field + ': CSS-only binding target ' + record.path)
+    const name = sourceName(record.path, target, settings)
+    if (field === 'lineHeight') validateNativeLineHeight(record.unit, label)
+    const value = projected(target.$type, resolve(target.$value, record.role, index), settings)
+    if (field === 'lineHeight') plan.fields.lineHeight = { unit: record.unit, value }
+    else if (field === 'fontSize') plan.fields.fontSize = value
+    else plan.fields.effects[Number(field.split('.')[1])].color = value
+    plan.bindings ??= {}
+    plan.bindings[field] = { collection: settings.collections[record.role], name, id: byPath.get(names(record.role, name))?.id }
+  }
+}
+
+function setStyleExtension(token, settings, key, data) {
+  if (Object.keys(data).length) {
+    token.$extensions ??= {}
+    token.$extensions[settings.figmaExtension] ??= {}
+    token.$extensions[settings.figmaExtension][key] = data
+  } else if (token.$extensions?.[settings.figmaExtension]?.[key] !== undefined) {
+    const extension = token.$extensions[settings.figmaExtension]
+    delete extension[key]
+    if (!Object.keys(extension).length) delete token.$extensions[settings.figmaExtension]
+    if (!Object.keys(token.$extensions).length) delete token.$extensions
+  }
+}
+
+// Composite DTCG fields use aliases when their target is visible and has the required DTCG type.
+// Keep a portable literal for fields which require an explicit role or a unit conversion.
+function mergeStyleBindings(token, observed, records, section, index, settings) {
+  const previous = token.$extensions?.[settings.figmaExtension]?.bindings ?? {}
+  const fields = new Set([...Object.keys(records), ...Object.keys(previous)])
+  if (!fields.size) return
+  if (matchRef(token.$value)) token.$value = structuredClone(resolve(token.$value, section, index))
+  for (const field of fields) {
+    if (field.startsWith('effects.')) {
+      const i = Number(field.split('.')[1])
+      const layers = Array.isArray(token.$value) ? token.$value : [token.$value]
+      if (i >= layers.length) continue
+      if (matchRef(layers[i])) layers[i] = structuredClone(resolve(layers[i], section, index))
+      layers[i].color = observed[i].color
+      if (!Array.isArray(token.$value)) token.$value = layers[0]
+    } else token.$value[field] = observed[field]
+  }
+  setStyleExtension(token, settings, 'bindings', records)
+  refreshStyleValue(token, index, settings)
+}
+
+function refreshStyleValue(token, index, settings) {
+  const records = token.$extensions?.[settings.figmaExtension]?.bindings
+  if (!records) return
+  const value = token.$value
+  let line
+  for (const [field, record] of Object.entries(records)) {
+    const target = index.all.get(record.role)?.get(record.path) ??
+      (settings.modes && record.role === 'colors-dark' ? index.all.get('colors-light').get(record.path) : undefined)
+    const concrete = resolve(target.$value, record.role, index)
+    if (field === 'fontSize') value.fontSize = target.$type === 'dimension' ? '{' + record.path + '}' : px(concrete)
+    else if (field === 'lineHeight') line = { unit: record.unit, value: projected(target.$type, concrete, settings) }
+    else {
+      const layer = (Array.isArray(value) ? value : [value])[Number(field.split('.')[1])]
+      layer.color = record.role === 'colors-dark' ? rgba(dtColor(concrete)) : '{' + record.path + '}'
+    }
+  }
+  const metrics = token.$extensions[settings.figmaExtension].textMetrics
+  line ??= metrics?.lineHeight
+  if (line || metrics?.letterSpacing) {
+    const size = dim(resolve(value.fontSize, 'typography', index), settings)
+    if (!(size > 0)) throw new Error('Expected a positive bound fontSize')
+    if (line) value.lineHeight = line.value / (line.unit === 'PIXELS' ? size : 100)
+    if (metrics?.letterSpacing) value.letterSpacing = px(metrics.letterSpacing.value * size / 100)
+  }
+}
+
+// Refresh only standard DTCG fallbacks after publishing the source. No unrelated incoming
+// Figma change becomes part of a code-preferred write.
+export function refreshStyleFallbacks(profile, source) {
+  const docs = structuredClone(source)
+  const index = mappedCatalog(docs, profile.figma)
+  for (const section of Object.keys(styleKinds)) {
+    for (const token of index.all.get(section).values()) refreshStyleValue(token, index, profile.figma)
+  }
+  return docs
 }
 
 function mappedCatalog(docs, settings) {
@@ -186,7 +296,7 @@ export function inspectResources({ figma: settings }, snapshot, docs) {
 
 export function createPlan({ figma: settings }, snapshot, docs) {
   if (!snapshot.fileKey) throw new Error('A snapshot of the active Figma file is required')
-  const { byPath, byRole } = inventory(snapshot, settings)
+  const { byPath, byRole, byId } = inventory(snapshot, settings)
   const index = mappedCatalog(docs, settings)
   const variables = []
   const styles = []
@@ -203,10 +313,16 @@ export function createPlan({ figma: settings }, snapshot, docs) {
         const local = section === 'typography' ? snapshot.textStyles : snapshot.effectStyles
         const matches = local.filter(s => s.name === name)
         if (matches.length > 1) throw new Error('Duplicate Figma style ' + name)
+        if (matches[0]) {
+          for (const [field, id] of Object.entries(physicalStyleBindings(matches[0], styleKinds[section]))) {
+            if (!byId.has(id)) throw new Error(name + '.' + field + ': external or unmanaged variable ' + id)
+          }
+        }
         if (matches[0] && !(section === 'typography' ? typography(matches[0]) : shadows(matches[0]))) {
           throw new Error('Unsupported fields in managed style ' + name)
         }
         const plan = stylePlan(section, resolve(token.$value, section, index), settings)
+        projectStyleBindings(plan, token, section, index, settings, byPath, name)
         plan.fields.description = token.$description ?? ''
         styles.push({ name, kind: styleKinds[section], id: matches[0]?.id, ...plan })
         continue
@@ -326,6 +442,20 @@ function mergeFields(template, observed, alternatives, settings) {
   return { fields, unchanged }
 }
 
+// One Figma layer can acquire a binding inside a canonical reference to one or more
+// shadows. Expand that group to physical layers before addressing the bound color by index.
+function bindingShadowLayers(raw, index, fields) {
+  const layers = Array.isArray(raw) ? raw : [raw]
+  let position = 0
+  const expanded = layers.flatMap(layer => {
+    const resolved = matchRef(layer) ? [resolve(layer, 'effects', index)].flat(Infinity) : [layer]
+    const materialize = resolved.length > 1 || fields.has('effects.' + position + '.color')
+    position += resolved.length
+    return materialize ? resolved : [layer]
+  })
+  return Array.isArray(raw) || expanded.length > 1 ? expanded : expanded[0]
+}
+
 function mergeStyle(section, raw, observed, alternatives, settings) {
   if (raw === undefined) return observed
   const template = matchRef(raw) ? alternatives[0] : raw
@@ -333,7 +463,7 @@ function mergeStyle(section, raw, observed, alternatives, settings) {
     const { fields, unchanged } = mergeFields(template, observed, alternatives, settings)
     return unchanged ? raw : fields
   }
-  const layers = v => Array.isArray(v) ? v : [v]
+  const layers = v => [v].flat(Infinity)
   const shapes = alternatives.map(layers)
   const templateLayers = layers(template)
   let unchanged = templateLayers.length === observed.length
@@ -402,23 +532,45 @@ export function fromSnapshot({ figma: settings }, snapshot, source) {
       if (!managedStyle(settings, section, style.name)) continue
       if (seen.has(style.name)) throw new Error('Duplicate local style ' + style.name)
       seen.add(style.name)
+      const known = [...current.all.get(section)].find(([p, t]) => sourceName(p, t, settings) === style.name)?.[1]
+      let records
+      try {
+        const kind = styleKinds[section]
+        records = captureStyleBindings(style, kind, physicalStyleBindings(style, kind), positions,
+          known?.$extensions?.[settings.figmaExtension]?.bindings, settings)
+      } catch (error) {
+        if (known) throw error
+        skippedStyles.push(error.message)
+        continue
+      }
       const observed = text ? typography(style) : shadows(style)
       if (!observed) {
-        if ([...current.all.get(section)].some(([p, t]) => sourceName(p, t, settings) === style.name)) throw new Error('Unsupported fields in managed style ' + style.name)
+        if (known) throw new Error('Unsupported fields in managed style ' + style.name)
         skippedStyles.push(style.name)
         continue
       }
       const { token } = location(docs[section], style.name, current.all.get(section), settings)
       const { token: observedToken } = location(observedDocs[section], style.name, observedIndex.all.get(section), settings)
       observedToken.$value = observed
-      imports.push({ token, section, style, observed })
+      imports.push({ token, section, style, observed, records })
     }
   }
   const withObservedStyles = catalog(observedDocs)
-  for (const { token, section, style, observed } of imports) {
-    const raw = token.$value
+  for (const { token, section, style, observed, records } of imports) {
+    let raw = token.$value
+    if (section === 'effects' && raw !== undefined) {
+      const fields = new Set([...Object.keys(records), ...Object.keys(token.$extensions?.[settings.figmaExtension]?.bindings ?? {})])
+      if (fields.size) raw = bindingShadowLayers(raw, current, fields)
+    }
+    const metrics = {}
+    if (records.fontSize) {
+      if (!records.lineHeight && style.lineHeight.unit === 'PIXELS') metrics.lineHeight = style.lineHeight
+      if (style.letterSpacing.unit === 'PERCENT') metrics.letterSpacing = style.letterSpacing
+    }
+    setStyleExtension(token, settings, 'textMetrics', metrics)
     const options = raw === undefined ? [] : [index, current, withObservedStyles].map(idx => resolve(raw, section, idx))
     token.$value = mergeStyle(section, raw, observed, options, settings)
+    mergeStyleBindings(token, observed, records, section, withObservedStyles, settings)
     if (raw === undefined) token.$type = styleKinds[section]
     token.$description = style.description ?? ''
   }
@@ -480,6 +632,25 @@ export function verifyReadback(profile, snapshot, source, originalPlan) {
     if (!actual) throw new Error('Figma read-back missing style ' + style.name)
     const projected = stylePlan(text ? 'typography' : 'effects', actual, profile.figma)
     projected.fields.description = row.description ?? ''
+    // Explicit mixed-unit text metrics remain in their native units as the bound size changes.
+    if (style.bindings?.fontSize) {
+      if (style.fields.letterSpacing.unit === 'PERCENT') projected.fields.letterSpacing = row.letterSpacing
+      if (style.fields.lineHeight.unit === 'PIXELS') projected.fields.lineHeight = row.lineHeight
+    }
+    const actualBindings = physicalStyleBindings(row, style.kind)
+    const expectedBindings = Object.fromEntries(Object.entries(style.bindings ?? {}).map(([field, binding]) => [field, binding.id]))
+    if (!isDeepStrictEqual(actualBindings, expectedBindings)) throw new Error('Figma read-back differs at style bindings ' + style.name)
+    // The alias ID governs bound properties; materialized values may reflect another mode or stale fallback.
+    for (const field of Object.keys(actualBindings)) {
+      if (field === 'lineHeight' && row.lineHeight.unit !== style.fields.lineHeight.unit) {
+        throw new Error('Figma read-back differs at ' + style.name + '.lineHeight.unit')
+      }
+      if (field === 'fontSize' || field === 'lineHeight') projected.fields[field] = style.fields[field]
+      else {
+        const i = Number(field.split('.')[1])
+        projected.fields.effects[i].color = style.fields.effects[i].color
+      }
+    }
     const matchingFont = !text || (style.weight === projected.weight &&
       style.families.some(f => normalizedFamily(f) === normalizedFamily(actual.fontFamily)))
     if (!matchingFont || !equivalent(style.fields, projected.fields)) throw new Error('Figma read-back differs at style ' + style.name)

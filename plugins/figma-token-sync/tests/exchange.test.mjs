@@ -147,3 +147,105 @@ test('pull retains materialized style references and imports only independent ed
   assert.deepEqual(next.typography.base.$value.fontSize, { value: 26, unit: 'px' })
   assert.equal(next.typography.base.$value.fontWeight, 'extra-light')
 })
+
+test('bound composite styles round trip physical IDs, field units and per-layer roles', () => {
+  const docs = readCanonical(profile)
+  const snap = snapshotOf(createPlan(profile, empty(), docs))
+  const alias = id => ({ type: 'VARIABLE_ALIAS', id })
+  const size = snap.variables.find(v => v.name === 'gutter')
+  const color = snap.variables.find(v => v.variableCollectionId === 'Day' && v.resolvedType === 'COLOR' && !v.valuesByMode.m.type)
+  const dark = snap.variables.find(v => v.variableCollectionId === 'Night' && v.name === color.name)
+  assert.ok(dark)
+  const leading = { ...size, id: 'lead', name: 'leading', scopes: ['LINE_HEIGHT'], valuesByMode: { m: 30 } }
+  snap.variables.push(leading)
+  snap.textStyles.push({
+    id: 'body', name: 'Type/Bound', fontName: { family: 'Inter', style: 'Regular', variationSettings: { wght: 400, slnt: 0 } },
+    fontSize: 20, lineHeight: { unit: 'PIXELS', value: 30 }, letterSpacing: { unit: 'PIXELS', value: 0 },
+    boundVariables: { fontSize: alias(size.id), lineHeight: alias(leading.id) },
+  })
+  const layer = v => ({ type: 'DROP_SHADOW', color: { r: 1, g: 0, b: 0, a: 1 }, offset: { x: 1, y: 0 },
+    radius: 2, boundVariables: { color: alias(v.id) } })
+  snap.effectStyles.push({ id: 'e', name: 'Elevation/Bound', effects: [layer(color), layer(dark)],
+    boundVariables: { effects: [alias(color.id), alias(dark.id)] } })
+  const next = fromSnapshot(profile, snap, docs).docs
+  const body = next.typography.type.bound
+  const shadow = next.effects.elevation.bound
+  assert.equal(body.$value.fontSize, '{gutter}')
+  assert.equal(body.$value.lineHeight, 1.5)
+  assert.equal(body.$extensions[profile.figma.figmaExtension].bindings.lineHeight.unit, 'PIXELS')
+  assert.deepEqual(shadow.$value[1].color.components.map(Math.fround), [dark.valuesByMode.m.r, dark.valuesByMode.m.g, dark.valuesByMode.m.b])
+  assert.deepEqual(fromSnapshot(profile, snap, next).docs, next)
+  const plan = createPlan(profile, snap, next)
+  const effect = plan.styles.find(style => style.id === 'e')
+  assert.equal(effect.bindings['effects.0.color'].id, color.id)
+  assert.equal(effect.bindings['effects.1.color'].id, dark.id)
+  assert.equal(plan.styles.find(style => style.id === 'body').fields.lineHeight.unit, 'PIXELS')
+  const boundSize = snap.textStyles.at(-1)
+  delete boundSize.boundVariables.fontSize
+  assert.deepEqual(fromSnapshot(profile, snap, next).docs.typography.type.bound.$value.fontSize, {value: 20, unit: 'px'})
+  const unsupported = { ...boundSize, name: 'Type/New', boundVariables: { paragraphSpacing: alias(size.id) } }
+  snap.textStyles.push(unsupported, { ...unsupported, name: 'Other/Excluded' })
+  assert.match(fromSnapshot(profile, snap, next).skippedStyles[0], /Type\/New\.paragraphSpacing/)
+  boundSize.boundVariables.lineHeight = alias('external')
+  assert.throws(() => fromSnapshot(profile, snap, next), /Type\/Bound\.lineHeight.*external/)
+})
+
+test('readback catches loss or substitution of a native binding for equal-valued variables', () => {
+  const docs = readCanonical(profile)
+  const snap = snapshotOf(createPlan(profile, empty(), docs))
+  const size = snap.variables.find(v => v.name === 'gutter')
+  snap.variables.push({ ...size, id: 'same-value', name: 'equal' })
+  snap.textStyles.push({ name: 'Type/Ref', id: 'style', fontName: {family:'Inter',style:'Regular'},
+    fontSize: 20, lineHeight: {unit:'PIXELS',value:20}, letterSpacing: {unit:'PIXELS',value:0},
+    boundVariables: {fontSize: {type:'VARIABLE_ALIAS',id:size.id}} })
+  const next = fromSnapshot(profile, snap, docs).docs
+  verifyReadback(profile, snap, next)
+  snap.textStyles[0].boundVariables.fontSize.id = 'same-value'
+  assert.throws(() => verifyReadback(profile, snap, next), /differs at style bindings Type\/Ref/)
+})
+
+test('size-bound typography keeps adjacent native units after its size changes', () => {
+  const docs = readCanonical(profile)
+  const snap = snapshotOf(createPlan(profile, empty(), docs))
+  const size = snap.variables.find(v => v.name === 'gutter')
+  snap.textStyles.push({ name: 'Type/Body', id: 'body', fontName: {family:'Inter',style:'Regular'},
+    fontSize: 20, lineHeight: {unit:'PIXELS',value:24}, letterSpacing: {unit:'PERCENT',value:10},
+    boundVariables: {fontSize: {type:'VARIABLE_ALIAS',id:size.id}} })
+  const next = fromSnapshot(profile, snap, docs).docs
+  let style = createPlan(profile, snap, next).styles[0]
+  assert.deepEqual(style.fields.letterSpacing, {unit:'PERCENT',value:10})
+  assert.deepEqual(style.fields.lineHeight, {unit:'PIXELS',value:24})
+  verifyReadback(profile, snap, next)
+  size.valuesByMode.m = 30
+  const changed = fromSnapshot(profile, snap, next).docs
+  assert.equal(changed.typography.type.body.$value.lineHeight, 0.8)
+  assert.deepEqual(changed.typography.type.body.$value.letterSpacing, {value:3,unit:'px'})
+  style = createPlan(profile, snap, changed).styles[0]
+  assert.deepEqual(style.fields.letterSpacing, {unit:'PERCENT',value:10})
+  assert.deepEqual(style.fields.lineHeight, {unit:'PIXELS',value:24})
+  assert.deepEqual(fromSnapshot(profile, snap, changed).docs, changed)
+})
+
+test('imports a physical layer binding inside a multi-layer shadow alias and keeps an unrelated layer alias', () => {
+  const docs = readCanonical(profile)
+  const px = value => ({value, unit:'px'})
+  const layer = { color: '{accent}', blur: px(4), spread: px(0), offsetX: px(0), offsetY: px(2) }
+  const shadow = $value => ({$value, $type: 'shadow', $description:''})
+  docs.effects = { Elevation: {
+    Group: shadow([layer, { ...layer, inset: true }]), Single: shadow(layer),
+    Composite: shadow(['{Elevation.Group}', '{Elevation.Single}']),
+  }}
+  const snap = snapshotOf(createPlan(profile, empty(), docs))
+  const target = snap.variables.find(v => v.variableCollectionId === 'Day' && v.name === 'accent')
+  const style = snap.effectStyles.find(s => s.name === 'Elevation/Composite')
+  style.effects[1].boundVariables = {color: {type:'VARIABLE_ALIAS',id:target.id}}
+  const next = fromSnapshot(profile, snap, docs).docs
+  const composite = next.effects.Elevation.Composite
+  assert.equal(composite.$value.length, 3)
+  assert.equal(composite.$value[1].color, '{accent}')
+  assert.equal(composite.$value[2], '{Elevation.Single}')
+  assert.equal(composite.$extensions[profile.figma.figmaExtension].bindings['effects.1.color'].path, 'accent')
+  compileTokens(profile, next)
+  verifyReadback(profile, snap, next)
+  assert.deepEqual(fromSnapshot(profile, snap, next).docs, next)
+})

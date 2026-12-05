@@ -111,6 +111,8 @@ Each bridge sync stores its raw input and derived files under the profile's snap
 
 The compiler supports sRGB colors, dimensions, durations, numbers, font families/weights, typography and shadow composites with DTCG references. By default each variable collection has one mode. A profile can select two existing modes in a shared local color collection. See [theme collection mapping](profiles/theme-modes.md). Managed styles use the configured prefixes and representable Plugin API properties. Unrepresentable styles are reported on pull; conflicts in managed styles stop the operation. The profile controls font substitutions, pixel conversion and CSS-only expressions. Verify the run's skipped items when moving between consumers.
 
+A pull preserves local variable bindings on text style font size, pixel line height and each shadow layer’s color. The compiler resolves these fields for both themes. A push reuses the physical variable identity. See [local style variable bindings](profiles/README.md#local-style-variable-bindings) for supported units and a canonical example.
+
 Original compiler and sync adapter extracted from Factory Inspector. Upstream Desktop Bridge, its MCP server and the companion skills have independent releases. UI components, stories, palettes and consumer checks belong to each consumer.
 
 ## Storybook components
