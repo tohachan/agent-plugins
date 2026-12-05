@@ -1,3 +1,4 @@
+import { sharedPreference } from './preference.mjs'
 import { readFileSync, realpathSync } from 'node:fs'
 import schema from '../profiles/components.schema.json' with { type: 'json' }
 import { check, projectPath } from './profile.mjs'
@@ -6,8 +7,17 @@ export function loadComponentProfile(project, file = 'figma-components.json') {
   const projectRoot = realpathSync(project)
   const config = JSON.parse(readFileSync(projectPath({ projectRoot }, file), 'utf8'))
   check(config, schema, 'profile', schema)
-  const profile = { ...config, projectRoot }
-  projectPath(profile, profile.storybookDir)
+  const common = sharedPreference(projectRoot)
+  const profile = { ...config, projectRoot, preference: config.preference ?? common }
+  const staticDir = projectPath(profile, profile.storybookDir)
+  if (profile.appearance) {
+    const state = projectPath(profile, profile.appearance.state), css = projectPath(profile, profile.appearance.css)
+    if (!state.endsWith('.json') || !css.endsWith('.css') || state === projectPath(profile, file) ||
+        state === projectPath(profile, 'figma-sync.json') ||
+        [state, css].some(path => path === staticDir || path.startsWith(staticDir + '/'))) {
+      throw Error('Appearance requires dedicated source JSON and CSS outside the static Storybook build')
+    }
+  }
   const keys = new Set()
   const names = new Set()
   const nodes = new Set()

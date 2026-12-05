@@ -1,14 +1,15 @@
 ---
 name: sync-tokens
-description: Pull design tokens from a local Figma Desktop file into a profiled project, push canonical tokens and local styles to Figma, preview the plan, or check generated CSS and TypeScript.
+description: Synchronize profiled DTCG tokens and local Figma styles with the project's conflict preference, preview writes and verify generated CSS and TypeScript.
 ---
 
 # Sync project tokens
 
-Locate the consumer's `figma-token-sync.json` or use its explicitly supplied profile. Resolve the CLI from this installed skill at [../../scripts/cli.mjs](../../scripts/cli.mjs). Supply the consumer root on each invocation. Project npm scripts can wrap this same CLI.
+Read the consumer's README and token profile. Use its documented npm wrappers when present, including its pre-write snapshot and validation steps. For a direct installation, invoke the [token CLI](../../scripts/cli.mjs) with `--project <root>`.
 
-- **Build or check.** Run `node <cli> build --project <root>` after a canonical edit, or `check` to detect stale generated files. These run offline.
-- **sync-tokens pull.** With Desktop Bridge open in the target design file, run `node <cli> status --project <root>`. Verify the file name and key. Run `node <cli> pull --project <root> --file-key <key>`. Report changed token paths, skipped styles, configured check outcomes and the sync record.
-- **sync-tokens push.** Run `status` and `plan` for the intended file. Inspect the scoped plan and skipped expressions. For a requested write, run `node <cli> push --project <root> --file-key <key>`. Report creations, updates, unchanged items and read-back. On a changed target, check the fresh snapshot before retrying. On a partial write, inspect the local run record and new Figma state first.
+1. Open the target Figma Design file and keep Desktop Bridge running. Run `status`, confirm the design file and use its key on all subsequent commands.
+2. After changing code tokens, run `build` then `check`. For a deliberate publication, inspect `plan --file-key KEY`, then run `sync --file-key KEY --prefer code`. Bootstrap an empty Figma file this way. Read back the creations and updates.
+3. For normal reconciliation use `sync --file-key KEY`. The default `figma` preference imports supported Figma changes and runs consumer checks. The optional project-root `figma-sync.json` sets `preference` to `figma`, `code` or `decision` for both domains. A token profile setting overrides the shared file, followed by the invocation's `--prefer`. In `decision` mode report the differences and await the caller's explicit choice before retrying with a side. Directional `pull` and `push` deliberately select Figma or code.
+4. Review the scoped record, skipped values, code-only items, canonical diff and generated outputs. Rebuild the real Storybook, compare components and use the component skill with the same intended side. Run the consumer's full checks after pulling.
 
-The CLI manages the profile's collections and style prefixes. Project components and stories consume the compiled values. [Profile and recovery guide](../../README.md).
+See the [ordered workflows and recovery guide](../../README.md#on-demand-sync-and-conflict-preference).

@@ -61,6 +61,14 @@ function fixture() {
       setBoundVariableForPaint(p, field, v) { return {...p, boundVariables: {[field]: {id: v.id}}} },
     },
     createText: () => node('TEXT', figma.currentPage), createComponent: () => node('COMPONENT', figma.currentPage),
+    combineAsVariants(nodes, parent) {
+      const set = node('COMPONENT_SET', parent)
+      for (const c of nodes) {
+        Object.assign(set.componentPropertyDefinitions, c.componentPropertyDefinitions)
+        set.appendChild(c)
+      }
+      return set
+    },
     createNodeFromSvg(svg) {
       const frame = node('FRAME', figma.currentPage)
       frame.fills = [{type: 'SOLID', color: {r: 1, g: 1, b: 1}, visible: false}]
@@ -186,4 +194,77 @@ test('changing an SVG cannot discard a designer override on a generated instance
   assert.match(report.components[0].conflicts.join(), /overridden instance layers/)
   assert.equal(page.children.length, 2)
   assert.equal(icon.children[0].id, geometry.id)
+})
+
+test('migrates existing masters in place to an editable set and detects unowned members', async () => {
+  const {run, page, node} = fixture()
+  await run('push', [withIcon])
+  const master = page.children[0], label = master.children.find(n => n.type === 'TEXT')
+  const property = label.componentPropertyReferences.characters
+  const source = {...withIcon, componentKey: button.key, setName: button.name}
+  const light = {...source, name: 'Theme=light', variant: {Theme: 'light'}}
+  const dark = {...source, key: 'action::dark', name: 'Theme=dark', variant: {Theme: 'dark'}, opacity: 0.5, fillOpacity: 0.9}
+  const first = await run('push', [light, dark])
+  assert.equal(first.status, 'equal', JSON.stringify(first))
+  const set = page.children[0]
+  assert.equal(set.type, 'COMPONENT_SET')
+  assert.equal(set.children[0].id, master.id)
+  assert.equal(set.componentPropertyDefinitions[property].defaultValue, 'OK')
+  assert.equal(label.componentPropertyReferences.characters, property)
+  assert.equal(set.children[1].children.find(n => n.type === 'TEXT').componentPropertyReferences.characters, property)
+  assert.equal(set.children[1].opacity, 0.5)
+  assert.equal(set.children[1].fills[0].opacity, 0.9)
+  assert.equal((await run('push', [light, dark])).unchanged, 2)
+  assert.equal((await run('compare', [withIcon])).status, 'conflict')
+  const extra = node('COMPONENT', set)
+  assert.equal((await run('push', [light, dark])).status, 'conflict')
+  assert.equal(extra.parent.id, set.id)
+})
+
+test('standalone and variant profiles cannot take masters from an unrelated component set', async () => {
+  for (const explicitAdoption of [false, true]) {
+    const {run, page, node, figma} = fixture()
+    await run('push', [withIcon])
+    const master = page.children[0]
+    const sibling = node('COMPONENT', page)
+    const foreign = figma.combineAsVariants([master, sibling], page)
+    foreign.name = 'Designer-owned component set'
+    sibling.name = 'State=Busy'
+    if (explicitAdoption) master.setPluginData('designSyncOwner', '')
+    const base = {...withIcon, adopt: explicitAdoption ? {file: master.id} : {}}
+    const source = {...base, componentKey: base.key, setName: 'Requested component set'}
+    const light = {...source, name: 'Theme=light', variant: {Theme: 'light'}}
+    const dark = {...source, key: 'action::dark', name: 'Theme=dark', variant: {Theme: 'dark'}, adopt: {}}
+    const snapshot = n => ({
+      id: n.id, name: n.name, owner: n.getPluginData('designSyncOwner'), setOwner: n.getPluginData('designSyncSet'),
+      definitions: structuredClone(n.componentPropertyDefinitions), references: {...n.componentPropertyReferences},
+      children: n.children.map(snapshot),
+    })
+    const before = snapshot(page)
+    for (const models of [[base], [light, dark]]) {
+      const preview = await run('compare', models)
+      assert.equal(preview.status, 'conflict')
+      assert.match(preview.components[0].conflicts.join(), /component[ -]set/)
+      assert.equal((await run('push', models, preview.baseline)).status, 'conflict')
+      assert.deepEqual(snapshot(page), before)
+    }
+  }
+})
+
+test('a bound hover-opacity-only edit reports the original variable identity', async () => {
+  const {run, page, figma} = fixture()
+  const fill = {id: 'fill', name: 'primary', resolvedType: 'COLOR', variableCollectionId: 'g',
+    valuesByMode: {base: {r: 1, g: 1, b: 1, a: 1}}}
+  figma.variables.getLocalVariablesAsync = async () => [fill]
+  const model = {...button, bindings: {fill: ['scale', 'primary']}, fill: '#ffffff', fillOpacity: 0.9}
+  assert.equal((await run('push', [model])).status, 'equal')
+  const node = page.children[0]
+  node.fills = [{...node.fills[0], opacity: 0.8}]
+  const report = await run('compare', [model])
+  assert.equal(report.components[0].details[0].sameBinding, true)
+  assert.deepEqual(report.components[0].details[0].figmaBinding, ['scale', 'primary'])
+  node.fills = [{...node.fills[0], boundVariables: {}}]
+  const unbound = await run('compare', [model])
+  assert.equal(unbound.components[0].details[0].sameBinding, false)
+  assert.equal(unbound.components[0].details[0].figmaBinding, null)
 })

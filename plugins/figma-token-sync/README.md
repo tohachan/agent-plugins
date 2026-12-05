@@ -76,7 +76,7 @@ Use a separate consumer profile, `figma-components.json`. A consumer owns its st
 }
 ```
 
-Build the consumer’s Storybook. Capture uses the consumer’s `@playwright/test` or `playwright` installation to launch Chromium and render each story’s light theme from the local static build. Install the configured font faces on the capture host and enable them in Figma. Capture checks the family and PostScript face actually used to render the label and reports a mismatch if Chromium substitutes a different face. Run the component CLI from any working directory.
+Build the consumer’s Storybook. Capture uses the consumer’s `@playwright/test` or `playwright` installation to launch Chromium and render each profiled theme and state from the local static build. Install the configured font faces on the capture host and enable them in Figma. Capture checks the family and PostScript face actually used to render the label and reports a mismatch if Chromium substitutes a different face. Run the component CLI from any working directory.
 
 ```sh
 node /path/to/figma-token-sync/scripts/components.mjs capture --project /path/to/consumer
@@ -86,7 +86,40 @@ node /path/to/figma-token-sync/scripts/components.mjs push --project /path/to/co
 
 `capture` emits the desired models from rendered stories, including resolved label, geometry, colors and optional SVG. Its input is the configured static Storybook build, so rebuild after changing the component, theme or story. `compare` reports component node IDs, field differences and ownership conflicts from the active file. Use that report when reviewing Figma-side edits for changes to the consumer's component code. `push` captures again, takes a fresh comparison as its baseline, applies a scoped update and compares again. All three commands support `--profile relative/path.json`. The stdout payload is JSON. Exit 0 means success, 3 means a read-only comparison found differences, 1 indicates a conflict or failed operation and 2 indicates invalid arguments.
 
-For an existing master, explicitly set `adopt` to a map from its Figma file key to its node ID, for example `{"TargetFileKey":"12:34"}`. Otherwise an unmanaged component with the requested name blocks the write. Component properties and managed layers are reconciled in place. Use the report to resolve competing edits or ambiguous children. After an interrupted write, compare the live file again. The capture model covers a centered horizontal control with an unwrapped text label and up to one flat, monochrome inline SVG. Interactive behaviour, screen composition and other component structures remain consumer-owned. See the [component profile schema](profiles/components.schema.json).
+For an existing master, explicitly set `adopt` to a map from its Figma file key to its node ID, for example `{"TargetFileKey":"12:34"}`. Otherwise an unmanaged component with the requested name blocks the write. Component properties and managed layers are reconciled in place. Use the report to resolve competing edits or ambiguous children. After an interrupted write, compare the live file again. The capture model covers a centered horizontal control with an unwrapped text label and up to one flat, monochrome inline SVG. A variant matrix captures themes, interactive states and sizes from real stories. Figma groups the resulting masters in a local component set. Theme tokens remain in separate single-mode collections. Interactive behaviour, screen composition and other component structures remain consumer-owned. See the [component profile schema](profiles/components.schema.json).
+
+## On-demand sync and conflict preference
+
+Open the target design file, start Desktop Bridge and keep its window open. Read the file key from its URL and pin every sync to that key. If the project wraps the plugin with npm scripts, use those scripts for the entire sequence. They may run a required per-write token/style snapshot and DTCG plan. In Factory Inspector the commands are `tokens:sync`, `components:sync`, `components:compare` and `build-storybook`. From an installation without wrappers, use the two CLI paths shown below.
+
+Create an optional `figma-sync.json` at the consumer root with `{"preference":"figma"}`. The choice applies to both domains. Precedence is `--prefer`, then the domain profile's optional `preference`, then the shared file, then the built-in `figma` default.
+
+| Preference for `sync` | Outcome when designs differ |
+| --- | --- |
+| `figma` | Import supported Figma values. Rebuild and validate the code. Missing masters, unsupported design changes or changed ownership are reported for reconciliation. |
+| `code` | Apply current canonical tokens or rendered stories to the pinned file. Create missing owned resources and verify read-back. |
+| `decision` | Return the differences without updating either source. Exit 3 requests a choice. Rerun the same command with `--prefer figma` or `--prefer code`. |
+
+A matching run succeeds without a design update. Token sync saves its local snapshot/plan and detects stale generated CSS/TypeScript. Directional `pull` and `push` explicitly select the source for that operation. Component `compare` is always read-only. Token-only entries absent from the other side are preserved and reported by `sync`; reconcile additions and removals explicitly. A structural conflict requires fixing the source or ownership even when a preference has been selected.
+
+| Change | Sequence |
+| --- | --- |
+| Figma tokens or component appearance | Run token `sync --file-key KEY` with Figma priority, rebuild Storybook, compare components, then run component `sync --file-key KEY`. Inspect changed source, run consumer checks, and compare again. |
+| Code tokens or React/stories | Run the token build and checks. For intentional code publication run token `sync --file-key KEY --prefer code`, build Storybook, compare components, then run component `sync --file-key KEY --prefer code`. Inspect the final read-back. |
+| Empty file or newly added variants | Use the code publication sequence once to create the required collections, styles and masters. Subsequent calls can use the normal Figma-first default. |
+| Review before choosing | Build Storybook. Run each domain's `sync --file-key KEY --prefer decision`, inspect the reports and repeat the affected command with the chosen preference. |
+
+```sh
+node /path/to/figma-token-sync/scripts/cli.mjs sync --project . --file-key KEY
+node /path/to/figma-token-sync/scripts/components.mjs compare --project . --file-key KEY
+node /path/to/figma-token-sync/scripts/components.mjs sync --project . --file-key KEY
+```
+
+For Figma-to-code component sync, configure `appearance` in the component profile. Set `state` to a dedicated project-relative JSON path, `css` to its dedicated generated stylesheet, and `build` to an argv array such as `["npm","run","build-storybook"]`. Initialize the stylesheet with component `build --project .` and import it in both the running application and Storybook. Keep the generated header when committing it. Each variant needs a selector for the real application control that distinguishes its theme, size and state. In the component profile use `cssSelector` for the control and the variant axes' `selector` for the theme, size and state refinements.
+
+The import supports height, gap, padding, corner radius, text size, pixel line height, opacity and representable solid colors. A translucent background bound to its original Figma token preserves the CSS variable through `color-mix`. Configure the qualified mapping under `appearance.colorVariables`, for example `{"colors-dark":{"primary":"--primary"}}`. Rebinding a fill or label to another mapped local color imports its CSS variable and Figma binding together. Unknown mappings, non-normal blends and incompatible label/icon edits require review. Detached bindings are recorded per variant along with their literal values. Switching a dimension to a different token needs an updated profile mapping. Labels, icons, unsupported geometry and other structural changes remain visible in the conflict report. Imported values are written only after preflight, then the configured Storybook build runs, the actual story is captured again and compared with the live master. If the import fails verification the previous appearance files are restored and the build is retried. After a process interruption, inspect the PID in the adjacent `.sync-lock` before clearing an abandoned lock.
+
+When a code change should replace an earlier imported override, edit or remove its entry in the configured appearance JSON. Remove the associated null binding override to restore its profile token. Regenerate the stylesheet with `node /path/to/figma-token-sync/scripts/components.mjs build --project .`, then rebuild Storybook and follow the code publication sequence. The application and Storybook share the committed state and stylesheet.
 
 ## Checks
 

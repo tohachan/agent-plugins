@@ -1,3 +1,4 @@
+import { preference } from './preference.mjs'
 import { execFileSync } from 'node:child_process'
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
@@ -45,7 +46,7 @@ function pull(profile, directory, source, projection) {
   return changes
 }
 
-async function perform(action, profile, bridge, directory) {
+async function perform(action, profile, bridge, directory, side) {
   const source = readCanonical(profile)
   compileTokens(profile, source)
   const before = await bridge.snapshot()
@@ -59,6 +60,37 @@ async function perform(action, profile, bridge, directory) {
   const summary = { fileKey: before.fileKey, fileName: before.fileName,
     variables: plan.variables.length, styles: plan.styles.length, cssOnly: plan.skipped }
   if (action === 'plan') return summary
+  if (action === 'sync') {
+    const incoming = tokenChanges(source, projection.docs)
+    const codeOnly = [
+      ...plan.variables.filter(v => !v.id).map(v => v.collection + '/' + v.name),
+      ...plan.styles.filter(v => !v.id).map(v => v.kind + '/' + v.name),
+    ]
+    const report = { ...summary, preference: side, incoming, codeOnly }
+    let mismatch, staleOutput
+    try { verifyReadback(profile, before, source) }
+    catch (error) { mismatch = error.message }
+    try { build(profile, true) }
+    catch (error) { staleOutput = error.message }
+    const incomingChanges = Boolean(incoming.added.length || incoming.updated.length)
+    if (!mismatch && !incomingChanges && !staleOutput) return { ...report, status: 'equal' }
+    if (side === 'decision') return { ...report, status: 'decision', mismatch, staleOutput }
+    if (!mismatch && !incomingChanges) {
+      build(profile)
+      runChecks(profile)
+      return { ...report, status: 'rebuilt', staleOutput }
+    }
+    if (side === 'figma') {
+      if (!isDeepStrictEqual(await bridge.snapshot(), before)) throw Error('Figma changed before import. Retry sync.')
+      const changes = pull(profile, directory, source, projection)
+      let remaining
+      try { verifyReadback(profile, before, projection.docs) }
+      catch (error) { remaining = error.message }
+      return { ...report, ...changes, remaining, status: codeOnly.length ? 'code-only' : remaining ? 'conflict' : 'imported' }
+    }
+    summary.preference = side
+    summary.figmaOnly = incoming.added
+  }
 
   checkSource(profile, source)
   build(profile)
@@ -70,11 +102,11 @@ async function perform(action, profile, bridge, directory) {
   const after = await bridge.snapshot()
   save(directory, 'after.json', after)
   verifyReadback(profile, after, source, plan)
-  return { ...summary, result }
+  return { ...summary, result, ...(action === 'sync' ? {status: summary.figmaOnly.length ? 'figma-only' : 'applied'} : {}) }
 }
 
-export async function syncProject(action, profile, bridge) {
-  if (!['plan', 'pull', 'push'].includes(action)) throw Error('Unknown sync action: ' + action)
+export async function syncProject(action, profile, bridge, override) {
+  if (!['plan', 'pull', 'push', 'sync'].includes(action)) throw Error('Unknown sync action: ' + action)
   if (!bridge.status.connected) throw Error(bridge.status.reason || 'Desktop Bridge is disconnected')
   const path = projectPath(profile, profile.snapshots)
   mkdirSync(path, { recursive: true, mode: 0o700 })
@@ -93,7 +125,7 @@ export async function syncProject(action, profile, bridge) {
     directory = mkdtempSync(join(path, action + '-'))
     const record = relative(profile.projectRoot, directory)
     console.error('Sync record: ' + directory)
-    return { record, ...await perform(action, profile, bridge, directory) }
+    return { record, ...await perform(action, profile, bridge, directory, preference(override, profile.preference)) }
   } catch (error) {
     if (directory) save(directory, 'failure.json', { action, error: error.message })
     throw error

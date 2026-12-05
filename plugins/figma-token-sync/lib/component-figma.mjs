@@ -7,7 +7,7 @@ async function synchronize(figma, action, namespace, models, fileKey, baseline) 
   }
   let [collections, variables] = await loadTokens()
   const owner = 'designSyncOwner', role = 'designSyncRole'
-  let masters
+  let masters, sets
   const aliases = [
     ['paddingLeft', 'padX'], ['paddingRight', 'padX'], ['paddingTop', 'padY'],
     ['paddingBottom', 'padY'], ['itemSpacing', 'gap'], ['topLeftRadius', 'radius'],
@@ -51,17 +51,17 @@ async function synchronize(figma, action, namespace, models, fileKey, baseline) 
   function paintMask(icon) {
     return layers(icon).map(n => fields.map(field => (n[field] || []).map(p => p.visible !== false)))
   }
-  function paintsMatch(paints, color, variable) {
+  function paintsMatch(paints, color, variable, alpha = 1) {
     if (!Array.isArray(paints) || paints.length !== 1) return false
     const p = paints[0]
-    if (p.type !== 'SOLID' || p.visible === false || (p.opacity !== undefined && p.opacity !== 1)) return false
+    if (p.type !== 'SOLID' || p.visible === false || !close(p.opacity === undefined ? 1 : p.opacity, alpha)) return false
     const bound = p.boundVariables && p.boundVariables.color
     if (variable) return bound && bound.id === variable.id
     const c = rgb(color)
     return !bound && ['r', 'g', 'b'].every(k => Math.round(p.color[k] * 255) === Math.round(c[k] * 255))
   }
-  function paint(color, variable) {
-    const p = { type: 'SOLID', color: rgb(color) }
+  function paint(color, variable, opacity = 1) {
+    const p = { type: 'SOLID', color: rgb(color), opacity }
     return variable ? figma.variables.setBoundVariableForPaint(p, 'color', variable) : p
   }
   function marked(model) { return JSON.stringify([namespace, model.key]) }
@@ -114,10 +114,32 @@ async function synchronize(figma, action, namespace, models, fileKey, baseline) 
         (adopt && adopt.getPluginData(owner) && adopt.getPluginData(owner) !== identity)) {
       conflicts.push('Duplicate ownership or invalid adoption ID')
     }
-    if (masters.some(n => n !== c && n.name === model.name)) conflicts.push('Another master has the requested name')
-    const s = { model, c, differences, details, conflicts, observed, tokens, identity }
+    let set
+    if (model.variant) {
+      const setId = JSON.stringify([namespace, model.componentKey])
+      const matched = sets.filter(n => n.getPluginData('designSyncSet') === setId)
+      set = matched[0]
+      if (matched.length > 1 || sets.some(n => n !== set && n.name === model.setName)) conflicts.push('Duplicate or unmanaged component set')
+      const members = models.filter(m => m.componentKey === model.componentKey)
+      const identities = new Set(members.map(marked))
+      if (set) {
+        observed.push(set.id, set.name, set.children.map(n => [n.id, n.name, n.getPluginData(owner)]))
+        if (set.name !== model.setName) differences.push('set.name')
+        if (set.children.some(n => n.type !== 'COMPONENT' || !identities.has(n.getPluginData(owner)))) conflicts.push('Unmanaged or unprofiled component set member')
+        if (c && c.parent !== set && c.parent.id !== set.id) conflicts.push('Variant master moved outside its managed set')
+      } else if (c) {
+        differences.push('set')
+      }
+      const oldIdentity = c && c.getPluginData('designSyncVariant')
+      if (oldIdentity && oldIdentity !== JSON.stringify(model.variant)) conflicts.push('Variant identity changed; reconcile the profile mapping')
+      if (masters.some(n => n.name === model.setName && !members.some(m => n.getPluginData(owner) === marked(m) || (m.adopt && m.adopt[fileKey] === n.id)))) conflicts.push('Another master has the requested set name')
+    } else if (masters.some(n => n !== c && n.name === model.name)) conflicts.push('Another master has the requested name')
+    const s = { model, c, set, differences, details, conflicts, observed, tokens, identity }
     if (!c) { differences.push('master'); return s }
-    if (c.parent.type === 'COMPONENT_SET') conflicts.push('Variant masters require a component-set profile')
+    if (c.parent.type === 'COMPONENT_SET' && (!set || c.parent.id !== set.id)) {
+      conflicts.push('Master belongs to a component set outside this profile')
+      return s
+    }
     if (!owned.length) differences.push('ownership')
     observed.push(c.id, c.getPluginData(owner), c.children.map(n => [n.id, n.type, n.name, n.getPluginData(role)]))
     const labels = c.children.filter(n => n.type === 'TEXT' &&
@@ -129,7 +151,7 @@ async function synchronize(figma, action, namespace, models, fileKey, baseline) 
       (!owned.length && model.icon && other.length === 1 && other[0].type === 'FRAME' ? other[0] : null)
     if (other.some(n => !icon || n.id !== icon.id)) conflicts.push('Unmanaged children: ' + other.filter(n => !icon || n.id !== icon.id).map(n => n.name).join(', '))
     if (icon && !model.icon) conflicts.push('Removing an existing icon requires explicit reconciliation')
-    if (c.effects.length || c.strokes.length || c.opacity !== 1 || c.rotation !== 0) conflicts.push('Unsupported master effects, stroke, rotation or opacity')
+    if (c.effects.length || c.strokes.length || c.rotation !== 0) conflicts.push('Unsupported master effects, stroke or rotation')
     function bound(n, field, key) {
       const variable = tokens[key], binds = n.boundVariables || {}
       const binding = field === 'fontSize' && n.characters.length
@@ -152,12 +174,20 @@ async function synchronize(figma, action, namespace, models, fileKey, baseline) 
     }
     function inspectPaints(n, field, key, prefix) {
       observed.push([prefix, n[field]])
-      if (!paintsMatch(n[field], model[key], tokens[key])) {
+      const alpha = key === 'fill' && model.fillOpacity !== undefined ? model.fillOpacity : 1
+      if (!paintsMatch(n[field], model[key], tokens[key], alpha)) {
         differences.push(prefix)
-        details.push({field: prefix, figma: n[field], storybook: {color: model[key], binding: (model.bindings || {})[key]}})
+        const p = Array.isArray(n[field]) && n[field].length === 1 ? n[field][0] : null
+        const id = p && p.boundVariables && p.boundVariables.color && p.boundVariables.color.id
+        const variable = id && variables.find(v => v.id === id)
+        const group = variable && collections.find(c => c.id === variable.variableCollectionId)
+        details.push({field: prefix, figma: n[field], sameBinding: !!p && (id || null) === (tokens[key] ? tokens[key].id : null),
+          figmaBinding: group ? [group.name, variable.name] : null,
+          storybook: {color: model[key], opacity: alpha, binding: (model.bindings || {})[key]}})
       }
     }
     check('name', c.name, model.name)
+    check('opacity', c.opacity, model.opacity === undefined ? 1 : model.opacity, true)
     check('layoutMode', c.layoutMode, 'HORIZONTAL')
     check('primaryAxisAlignItems', c.primaryAxisAlignItems, 'CENTER')
     check('counterAxisAlignItems', c.counterAxisAlignItems, 'CENTER')
@@ -171,7 +201,7 @@ async function synchronize(figma, action, namespace, models, fileKey, baseline) 
     }
     aliases.forEach(([field, key]) => bound(c, field, key))
     inspectPaints(c, 'fills', 'fill', 'fill')
-    const definitions = c.componentPropertyDefinitions
+    const definitions = (c.parent.type === 'COMPONENT_SET' ? c.parent : c).componentPropertyDefinitions
     observed.push(definitions)
     function property(node, field, name, type, value) {
       const ref = node && node.componentPropertyReferences && node.componentPropertyReferences[field]
@@ -248,11 +278,12 @@ async function synchronize(figma, action, namespace, models, fileKey, baseline) 
   }
   function inventory() {
     masters = figma.root.findAllWithCriteria({ types: ['COMPONENT'] })
+    sets = figma.root.findAllWithCriteria({types: ['COMPONENT_SET']})
     return models.map(inspect)
   }
   function result(states, actions) {
     const components = states.map((s, i) => ({
-      key: s.model.key, name: s.model.name, nodeId: s.c ? s.c.id : null,
+      key: s.model.key, name: s.model.name, componentKey: s.model.componentKey, variant: s.model.variant, setId: s.set && s.set.id, nodeId: s.c ? s.c.id : null,
       status: s.conflicts.length ? 'conflict' : s.differences.length ? (s.c ? 'different' : 'missing') : actions ? actions[i] : 'equal',
       differences: s.differences, details: s.details, conflicts: s.conflicts,
     }))
@@ -303,14 +334,55 @@ async function synchronize(figma, action, namespace, models, fileKey, baseline) 
     if (before.some(s => s.conflicts.length)) return result(before)
     const page = figma.currentPage
     let right = page.children.filter(n => !drafts.some(d => d.id === n.id)).reduce((x, n) => Math.max(x, n.x + n.width + 40), 0)
+    // Group the actual masters so existing instance links survive the upgrade.
+    // Create shared Label/Show icon properties on the set, after Figma has moved
+    // definitions belonging to the original standalone component into its parent.
+    const targets = new Map()
+    function freeColumn(parent, members) {
+      const exclude = new Set(drafts.concat(members).map(n => n.id))
+      return parent.children.reduce((x, n) => exclude.has(n.id) ? x : Math.max(x, n.x + n.width + 48), 0)
+    }
+    for (const s of before) {
+      if (!s.model.variant || targets.has(s.model.componentKey)) continue
+      const siblings = before.filter(x => x.model.componentKey === s.model.componentKey)
+      if (!siblings.some(x => x.differences.length)) continue
+      const origin = siblings.find(x => x.c)
+      const parent = s.set ? s.set.parent : origin ? origin.c.parent : page
+      const x0 = origin ? origin.c.x : right, y0 = origin ? origin.c.y : 0
+      const cellWidth = Math.max.apply(null, siblings.map(x => x.model.width)) + 48
+      const cellHeight = Math.max.apply(null, siblings.map(x => x.model.height)) + 36
+      const nodes = siblings.map((item, i) => {
+        const node = item.c || figma.createComponent()
+        if (!item.c) {
+          createdMasters.push(node)
+          if (s.set) s.set.appendChild(node)
+          else if (parent.id !== node.parent.id) parent.appendChild(node)
+          node.resize(item.model.width, item.model.height)
+          node.x = (s.set ? 24 : x0) + (i % 3) * cellWidth
+          node.y = (s.set ? 24 : y0) + Math.floor(i / 3) * cellHeight
+        }
+        node.name = item.model.name
+        item.target = node
+        return node
+      })
+      // Combining turns individually placed masters into a much larger frame.
+      // Allocate that new frame beside siblings, on the master's own page/section.
+      const column = s.set ? null : freeColumn(parent, nodes)
+      const set = s.set || figma.combineAsVariants(nodes, parent)
+      if (!s.set) { set.x = column; set.y = y0 }
+      set.name = s.model.setName
+      set.setPluginData('designSyncSet', JSON.stringify([namespace, s.model.componentKey]))
+      if (!s.set) right = Math.max(right, set.x + set.width + 48)
+      targets.set(s.model.componentKey, set)
+    }
     for (const s of changes) {
       const m = s.model, t = s.tokens
-      const c = s.c || figma.createComponent()
-      if (!s.c) {
+      const c = s.target || s.c || figma.createComponent()
+      if (!s.c && !s.target) {
         createdMasters.push(c)
         c.x = right; c.y = 0; right += m.width + 40
       }
-      c.name = m.name; c.layoutMode = 'HORIZONTAL'
+      c.name = m.name; c.opacity = m.opacity === undefined ? 1 : m.opacity; c.layoutMode = 'HORIZONTAL'
       c.primaryAxisAlignItems = 'CENTER'; c.counterAxisAlignItems = 'CENTER'
       c.resize(m.width, m.height)
       c.primaryAxisSizingMode = 'AUTO'; c.counterAxisSizingMode = 'FIXED'; c.minWidth = m.width
@@ -323,7 +395,13 @@ async function synchronize(figma, action, namespace, models, fileKey, baseline) 
         }
       }
       aliases.forEach(([field, key]) => setNumber(c, field, key))
-      c.fills = [paint(m.fill, t.fill)]
+      c.fills = [paint(m.fill, t.fill, m.fillOpacity)]
+      // The first assignment resolves a color variable and adopts its alpha.
+      // Change paint opacity on the resolved paint to keep the variable link.
+      if (t.fill && m.fillOpacity !== undefined && !close(c.fills[0].opacity, m.fillOpacity)) {
+        c.fills = [Object.assign({}, c.fills[0], {opacity: m.fillOpacity})]
+      }
+      if (m.variant) c.setPluginData('designSyncVariant', JSON.stringify(m.variant))
       const label = s.label || figma.createText()
       if (!s.label) c.appendChild(label)
       label.setPluginData(role, 'label'); label.name = 'Label'
@@ -332,8 +410,12 @@ async function synchronize(figma, action, namespace, models, fileKey, baseline) 
       label.lineHeight = {unit: 'PIXELS', value: m.lineHeight}
       label.fills = [paint(m.ink, t.ink)]
       function bindProperty(node, field, key, name, type, value) {
-        const property = key || c.addComponentProperty(name, type, value)
-        if (key && c.componentPropertyDefinitions[key].defaultValue !== value) c.editComponentProperty(key, {defaultValue: value})
+        const target = targets.get(m.componentKey) || c
+        const definitions = target.componentPropertyDefinitions
+        const existing = (key && definitions[key] && key) || Object.keys(definitions).find(k =>
+          k.split('#')[0] === name && definitions[k].type === type)
+        const property = existing || target.addComponentProperty(name, type, value)
+        if (existing && definitions[existing].defaultValue !== value) target.editComponentProperty(existing, {defaultValue: value})
         node.componentPropertyReferences = Object.assign({}, node.componentPropertyReferences, { [field]: property })
       }
       bindProperty(label, 'characters', s.labelProp, 'Label', 'TEXT', m.label)

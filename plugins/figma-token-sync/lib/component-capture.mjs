@@ -2,6 +2,8 @@ import { readFile, realpath } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 
+import { expandVariants } from './component-variants.mjs'
+
 const origin = 'http://127.0.0.1:4173'
 
 // Playwright fulfills these requests from disk. No Storybook server or network access is needed.
@@ -22,21 +24,29 @@ function measure(element) {
     if (!/^-?[\d.]+px$/.test(value)) unsupported(value + ' is not a pixel measurement')
     return parseFloat(value)
   }
-  const color = value => {
+  const color = (value, allowAlpha = false) => {
     if (!CSS.supports('color', value)) unsupported('expected a solid color, found ' + value)
     const paint = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
-    paint.fillStyle = value
+    paint.fillStyle = allowAlpha ? 'rgb(from ' + value + ' r g b / 1)' : value
     paint.fillRect(0, 0, 1, 1)
     const [r, g, b, a] = paint.getImageData(0, 0, 1, 1).data
     if (a !== 255) unsupported('translucent paint ' + value)
     return '#' + [r, g, b].map(n => n.toString(16).padStart(2, '0')).join('')
   }
+  // Chromium resolves relative color expressions to a single sRGB color and an alpha.
+  const probe = document.createElement('span')
+  probe.style.color = 'color(from ' + css.backgroundColor + ' srgb r g b / alpha)'
+  element.append(probe)
+  const resolved = getComputedStyle(probe).color
+  probe.remove()
+  const alpha = resolved.match(/\/\s*([0-9.]+)\s*\)$/)
+  const fillOpacity = alpha ? Number(alpha[1]) : 1
   const rect = element.getBoundingClientRect()
   if (!['flex', 'inline-flex'].includes(css.display) || css.flexDirection !== 'row' ||
       css.alignItems !== 'center' || css.justifyContent !== 'center' || css.direction !== 'ltr') {
     unsupported('expected a horizontally centered row')
   }
-  if (css.backgroundImage !== 'none' || css.opacity !== '1' || css.boxShadow !== 'none' ||
+  if (css.backgroundImage !== 'none' || css.boxShadow !== 'none' ||
       css.transform !== 'none' || css.filter !== 'none' ||
       ['Top', 'Bottom', 'Right', 'Left'].some(side => pixels(css['border' + side + 'Width']) > 0)) {
     unsupported('decorations, transforms or borders')
@@ -103,7 +113,7 @@ function measure(element) {
   return {
     label, width: rect.width, height: rect.height, fontSize: pixels(css.fontSize), lineHeight: pixels(css.lineHeight),
     padX: pixels(css.paddingLeft), padY: pixels(css.paddingTop), gap: pixels(css.columnGap), radius: pixels(radius),
-    fill: color(css.backgroundColor), ink, icon,
+    fill: color(css.backgroundColor, true), fillOpacity, opacity: Number(css.opacity), ink, icon,
   }
 }
 
@@ -162,11 +172,12 @@ export async function captureComponents(projectRoot, profile) {
       catch { return route.abort() }
       await route.fulfill({ path })
     })
-    const readStory = async (id, spec) => {
+    const readStory = async (id, spec, entry) => {
       if (entries?.[id]?.type !== 'story') throw Error('Story missing from built index: ' + id)
       const page = await context.newPage()
       try {
-        const query = new URLSearchParams({ id, viewMode: 'story', globals: 'theme:light', autoplay: '0' })
+        const query = new URLSearchParams({ id, viewMode: 'story', globals: 'theme:' + (entry.theme || 'light'), autoplay: '0' })
+        if (entry.args) query.set('args', entry.args)
         await page.goto(origin + '/iframe.html?' + query)
         const target = page.locator('#storybook-root').locator(spec.selector)
         await target.waitFor({ state: 'visible', timeout: 15000 })
@@ -174,6 +185,17 @@ export async function captureComponents(projectRoot, profile) {
           await document.fonts.ready
           if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
           await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        })
+        if (entry.interaction === 'hover') await target.hover()
+        if (entry.cssSelector) {
+          await target.evaluate((element, selector) => {
+            if (!element.matches(selector)) throw Error('Rendered story does not match the application selector ' + selector)
+          }, entry.cssSelector)
+        }
+        await target.evaluate(async element => {
+          // Flush style after moving the real pointer, then wait for finite CSS transitions.
+          getComputedStyle(element).backgroundColor
+          await Promise.all(element.getAnimations().filter(a => a instanceof CSSTransition).map(a => a.finished))
         })
         await verifyLabelFace(page, spec.selector, spec.font)
         return await target.evaluate(measure)
@@ -183,10 +205,11 @@ export async function captureComponents(projectRoot, profile) {
     }
     const models = []
     for (const spec of profile.components) {
-      const base = await readStory(spec.storyId, spec)
-      const model = spec.iconStoryId ? withOptionalIcon(base, await readStory(spec.iconStoryId, spec)) : base
-      const { key, name, font, adopt = {}, bindings = {} } = spec
-      models.push({ key, name, font, adopt, bindings, ...model })
+      for (const entry of expandVariants(spec)) {
+        const base = await readStory(spec.storyId, spec, entry)
+        const model = spec.iconStoryId ? withOptionalIcon(base, await readStory(spec.iconStoryId, spec, entry)) : base
+        models.push({ ...entry, font: spec.font, ...model })
+      }
     }
     return models
   } finally { await browser.close() }

@@ -1,14 +1,15 @@
 ---
 name: sync-components
-description: Capture profiled Storybook controls, compare them with editable Figma Desktop component masters, or push code-side design changes into those masters.
+description: Capture Storybook themes, sizes and interaction states, compare Figma masters and synchronize editable components using the consumer's conflict preference.
 ---
 
 # Sync Storybook components
 
-Use the consumer's `figma-components.json`, or an explicitly supplied profile. Rebuild its static Storybook after a code, token or story change. Run the installed [component CLI](../../scripts/components.mjs) with `--project <consumer-root>`.
+Read the consumer's component profile and README. Use its documented wrappers for build, comparison and sync, including any required token/style snapshot and DTCG plan before writing to Figma. With a direct installation, use the [component CLI](../../scripts/components.mjs) with `--project <root>` and `--file-key <target-key>` for sync, pull and push.
 
-- **Capture.** Run `node <cli> capture --project <root>` to inspect the rendered story, dimensions, text, colors and SVG before connecting to Figma.
-- **Compare or review Figma changes.** With Desktop Bridge running in the target design file, run `node <cli> compare --project <root>`. Read the per-component differences and file key. Exit 3 signals drift. For a Figma-to-code change, use this read-only report to identify the affected component or token. Apply requested edits in the consumer's normal source, rebuild Storybook and compare again.
-- **Push.** For a requested code-to-Figma update, inspect the comparison and target file. Run `node <cli> push --project <root> --file-key <key>`. Report node IDs, changes, conflicts and the final read-back. For a failure or interruption, compare again before deciding which change to retry.
+1. Open the target Figma Design file and keep its Desktop Bridge panel open. If tokens changed, synchronize them first using the token skill. Build the consumer's static Storybook after source, theme, token or story changes.
+2. Run `capture` to inspect computed story values or `compare` to inspect the active file's masters, variants, ownership, values and bindings. An initial read-only comparison can report missing masters.
+3. Run `sync` with the intended file key. The default `figma` preference imports supported appearance changes into the consumer's tracked state and CSS, rebuilds Storybook and verifies the live result. `code` publishes the rendered stories as local Figma masters. Use `--prefer code` for a deliberate code-side edit or the initial creation of component sets. `decision` returns differences (exit 3) until the user chooses `--prefer figma` or `--prefer code`. A structural conflict requires source reconciliation. Explicit `pull` or `push` selects the corresponding direction.
+4. Review changes and node IDs, run the consumer's checks and compare again. To change or remove an imported override in code, edit the configured appearance JSON, run component `build` to generate its CSS, rebuild Storybook, compare and sync with code priority.
 
-The namespace and component key bind a master to the consumer. An existing unowned master requires the correct file-specific adoption ID in the profile. Configured color and dimension bindings refer to existing local variables. Resolve missing tokens via the project's token workflow. See the [component setup and profile](../../README.md#storybook-components).
+The optional shared `figma-sync.json` accepts `{"preference":"figma"}`, `"code"` or `"decision"` as the preference value. A domain profile overrides the shared setting; a `sync --prefer` argument overrides both. See the [README and supported appearance fields](../../README.md#on-demand-sync-and-conflict-preference).

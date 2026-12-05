@@ -12,6 +12,7 @@
     "snapshots"
   ],
   "properties": {
+    "preference": { "enum": ["figma", "code", "decision"] },
     "$schema": {
       "$ref": "#/$defs/text"
     },
