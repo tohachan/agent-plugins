@@ -80,12 +80,22 @@ export function loadProfile(projectRoot, profileFile = 'figma-token-sync.json') 
   if (!statSync(root).isDirectory()) throw new Error('Expected a project directory: ' + projectRoot)
   const filename = projectPath({ projectRoot: root }, profileFile)
   const config = JSON.parse(readFileSync(filename, 'utf8'))
+  return validateProfile(root, profileFile, config)
+}
+
+export function validateProfile(root, profileFile, config) {
   check(config, schema, 'profile')
   const common = sharedPreference(root)
   const profile = { ...config, projectRoot: root, preference: config.preference ?? common }
   validatePaths(profile, profileFile)
   const collections = Object.values(profile.figma.collections)
-  if (new Set(collections).size !== collections.length) throw new Error('figma.collections: each role needs its own collection')
+  const modes = profile.figma.modes
+  if (modes) {
+    const { 'colors-light': light, 'colors-dark': dark, primitives } = profile.figma.collections
+    if (light !== dark || light === primitives || modes['colors-light'] === modes['colors-dark']) {
+      throw new Error('figma.modes: choose distinct modes in one shared color collection, separate from primitives')
+    }
+  } else if (new Set(collections).size !== collections.length) throw new Error('figma.collections: each role needs its own collection')
   for (const [role, selector] of Object.entries(profile.themes)) {
     if (/[{};\r\n]/.test(selector) || selector.includes('/*') || selector.split(',').some(s => !s.trim())) {
       throw new Error('themes.' + role + ': expected CSS selector list')

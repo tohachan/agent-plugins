@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { runInNewContext } from 'node:vm'
+import { fileURLToPath } from 'node:url'
+import { createPlan, fromSnapshot, verifyReadback } from '../lib/exchange.mjs'
+import { readCanonical, compileTokens } from '../lib/compiler.mjs'
+import { loadProfile } from '../lib/profile.mjs'
+import recording from './fixtures/multimode/before.json' with { type: 'json' }
 import { pushCode, snapshotCode } from '../lib/plugin-code.mjs'
 
 function fixture() {
@@ -106,4 +111,93 @@ test('checks a fresh baseline inside the write batch before any mutation', async
   variables[0].description = 'Designer edited while planning'
   await assert.rejects(run(pushCode({ fileKey: 'test', variables: [base] }, before)), /changed after the snapshot/)
   assert.equal(variables[0].description, 'Designer edited while planning')
+})
+
+test('one shared palette keeps physical IDs, mode-specific aliases, sparse overrides and the unselected default', async () => {
+  const profile = loadProfile(fileURLToPath(new URL('./fixtures/minimal', import.meta.url)))
+  Object.assign(profile.figma.collections, {'colors-light': 'Palette', 'colors-dark': 'Palette'})
+  profile.figma.modes = {'colors-light': 'Light', 'colors-dark': 'Dark'}
+  const {collections, variables, run} = fixture()
+  const original = structuredClone(recording)
+  collections.push(...original.collections)
+  variables.push(...original.variables.map(v => Object.assign(v, {setValueForMode(mode, value) { this.valuesByMode[mode] = value }})))
+  const before = await run(snapshotCode())
+  const docs = readCanonical(profile)
+  delete docs.primitives.gutter
+  assert.deepEqual(fromSnapshot(profile, before, docs).docs, docs)
+  verifyReadback(profile, before, docs)
+  docs['colors-dark'].accent.$value.components[1] = 0.8
+  docs['colors-dark'].action = {...structuredClone(docs['colors-light'].action), $value: structuredClone(docs['colors-dark'].accent.$value)}
+  const plan = createPlan(profile, before, docs)
+  assert.equal((await run(pushCode(plan, before))).updated, 2)
+  const after = await run(snapshotCode())
+  verifyReadback(profile, after, docs, plan)
+  assert.deepEqual(fromSnapshot(profile, after, docs).docs, docs)
+  for (const [i, v] of after.variables.entries()) {
+    assert.equal(v.id, before.variables[i].id)
+    for (const mode of ['day', 'contrast']) assert.deepEqual(v.valuesByMode[mode], before.variables[i].valuesByMode[mode])
+  }
+  assert.match(compileTokens(profile, docs).css, /--action:/)
+  assert.equal((await run(pushCode(createPlan(profile, after, docs), after))).unchanged, 2)
+  const broken = structuredClone(after)
+  broken.variables[0].valuesByMode.night = broken.variables[0].valuesByMode.day
+  assert.throws(() => verifyReadback(profile, broken, docs), /read-back differs/)
+  const wrongId = structuredClone(after)
+  wrongId.collections[0].modes[1].modeId = 'new-id'
+  for (const row of wrongId.variables) row.valuesByMode['new-id'] = row.valuesByMode.night
+  assert.throws(() => verifyReadback(profile, wrongId, docs, plan), /identity changed/)
+  delete broken.variables[0].valuesByMode.night
+  assert.throws(() => fromSnapshot(profile, broken, docs), /Missing mode value/)
+  collections[0].modes[1].name = 'Renamed'
+  assert.throws(() => createPlan(profile, {...after, collections}, docs), /Missing or ambiguous mode/)
+  await assert.rejects(run(pushCode(plan)), /collection/)
+})
+
+test('a sparse pull preserves Dark edits smaller than 1e-6 and pushes back without changing either mode', async () => {
+  const profile = loadProfile(fileURLToPath(new URL('./fixtures/minimal', import.meta.url)))
+  Object.assign(profile.figma.collections, {'colors-light': 'Palette', 'colors-dark': 'Palette'})
+  profile.figma.modes = {'colors-light': 'Light', 'colors-dark': 'Dark'}
+  const docs = readCanonical(profile)
+  docs.primitives = {}
+  docs['colors-dark'] = {}
+  docs['colors-light'].accent.$value.components[0] = 0.5
+  const {collections, variables, run} = fixture()
+  const snapshot = structuredClone(recording)
+  collections.push(...snapshot.collections)
+  const accent = snapshot.variables.find(v => v.name === 'accent')
+  const [r, g, b] = docs['colors-light'].accent.$value.components.map(Math.fround)
+  accent.valuesByMode.day = {r, g, b, a: 1}
+  accent.valuesByMode.night = {...accent.valuesByMode.day, r: Math.fround(0.5000007)}
+  variables.push(...snapshot.variables.map(v => Object.assign(v, {setValueForMode(mode, value) { this.valuesByMode[mode] = value }})))
+  const before = await run(snapshotCode())
+  assert.throws(() => verifyReadback(profile, before, docs), /read-back differs/)
+  const pulled = fromSnapshot(profile, before, docs).docs
+  assert.deepEqual(pulled['colors-light'], docs['colors-light'])
+  assert.equal(pulled['colors-dark'].accent.$value.components[0], accent.valuesByMode.night.r)
+  assert.deepEqual(fromSnapshot(profile, before, pulled).docs, pulled)
+  verifyReadback(profile, before, pulled)
+  const result = await run(pushCode(createPlan(profile, before, pulled), before))
+  assert.equal(result.updated, 0)
+  assert.deepEqual(await run(snapshotCode()), before)
+})
+
+test('creating an aliased variable in two existing modes allocates a single physical ID per name', async () => {
+  const {collections, variables, run} = fixture()
+  const collection = {id: 'colors', name: 'Palette', defaultModeId: 'l', modes: [
+    {modeId: 'l', name: 'Light'}, {modeId: 'd', name: 'Dark'}]}
+  collections.push(collection)
+  const rows = collection.modes.flatMap(({modeId, name: modeName}, i) => {
+    const primitive = {...base, name: 'value', collection: 'Palette', collectionId: collection.id, modeId, modeName, value: i + 7}
+    return [{...primitive, name: 'alias', value: {alias: {name: 'value', collection: 'Palette', modeId}}}, primitive]
+  })
+  assert.equal((await run(code(rows))).created, 2)
+  assert.equal(variables.length, 2)
+  const primary = variables.find(v => v.name === 'value'), linked = variables.find(v => v.name === 'alias')
+  assert.deepEqual(primary.valuesByMode, {l: 7, d: 8})
+  assert.equal(linked.valuesByMode.l.id, primary.id)
+  assert.equal(linked.valuesByMode.d.id, primary.id)
+  assert.equal((await run(code(rows))).unchanged, 2)
+  const conflict = rows.map((v, i) => i ? v : {...v, description: 'Only Light'})
+  assert.throws(() => code(conflict), /shared variable metadata/)
+  assert.equal(collections.length, 1)
 })

@@ -74,23 +74,39 @@ async function synchronize(figma, action, namespace, models, fileKey, baseline) 
         details.push({ field, figma: actual, storybook: expected })
       }
     }
+    const modes = new Map()
+    for (const [name, modeName] of Object.entries(model.modes || {})) {
+      const matches = collections.filter(c => c.name === name)
+      const available = matches.length === 1 ? matches[0].modes.filter(m => m.name === modeName) : []
+      if (available.length !== 1) conflicts.push('Missing or ambiguous collection mode ' + name + '/' + modeName)
+      else {
+        const collection = matches[0], id = available[0].modeId
+        modes.set(collection.id, {collection, id})
+        observed.push(['mode', collection.id, id])
+      }
+    }
+    function bindingMode(group) {
+      if (!group) return
+      const choice = modes.get(group.id)
+      return choice ? choice.id : group.modes.length === 1 ? group.defaultModeId : undefined
+    }
     for (const [field, path] of Object.entries(model.bindings || {})) {
       const groups = collections.filter(c => c.name === path[0])
       const found = variables.filter(v => groups.length === 1 && v.variableCollectionId === groups[0].id && v.name === path[1])
       const type = field === 'fill' || field === 'ink' ? 'COLOR' : 'FLOAT'
-      if (groups.length !== 1 || groups[0].modes.length !== 1 || found.length !== 1 || found[0].resolvedType !== type) {
-        conflicts.push('Unresolved or ambiguous single-mode binding ' + field + ': ' + path.join('/'))
+      if (groups.length !== 1 || !bindingMode(groups[0]) || found.length !== 1 || found[0].resolvedType !== type) {
+        conflicts.push('Unresolved or ambiguous binding ' + field + ': ' + path.join('/'))
       } else {
         tokens[field] = found[0]
-        // Starter collections have a single mode. Follow local aliases even on first push,
-        // when a corresponding master does not exist yet to resolveForConsumer().
+        // Resolve aliases under the same mode overrides the master will inherit.
         let variable = found[0], value
         const seen = new Set()
         while (variable && !seen.has(variable.id)) {
           seen.add(variable.id)
           const group = collections.find(c => c.id === variable.variableCollectionId)
-          if (!group || group.modes.length !== 1) break
-          value = variable.valuesByMode[group.defaultModeId]
+          const mode = bindingMode(group)
+          if (!mode) break
+          value = variable.valuesByMode[mode]
           if (!value || value.type !== 'VARIABLE_ALIAS') break
           variable = variables.find(v => v.id === value.id)
         }
@@ -134,11 +150,18 @@ async function synchronize(figma, action, namespace, models, fileKey, baseline) 
       if (oldIdentity && oldIdentity !== JSON.stringify(model.variant)) conflicts.push('Variant identity changed; reconcile the profile mapping')
       if (masters.some(n => n.name === model.setName && !members.some(m => n.getPluginData(owner) === marked(m) || (m.adopt && m.adopt[fileKey] === n.id)))) conflicts.push('Another master has the requested set name')
     } else if (masters.some(n => n !== c && n.name === model.name)) conflicts.push('Another master has the requested name')
-    const s = { model, c, set, differences, details, conflicts, observed, tokens, identity }
+    const s = { model, c, set, differences, details, conflicts, observed, tokens, modes, identity }
     if (!c) { differences.push('master'); return s }
     if (c.parent.type === 'COMPONENT_SET' && (!set || c.parent.id !== set.id)) {
       conflicts.push('Master belongs to a component set outside this profile')
       return s
+    }
+    for (const {collection, id} of modes.values()) {
+      check('mode.' + collection.name, (c.explicitVariableModes || {})[collection.id], id)
+      for (const child of c.findAll(() => true)) {
+        const override = (child.explicitVariableModes || {})[collection.id]
+        if (override && override !== id) conflicts.push('Child mode override conflicts with master: ' + child.name + '/' + collection.name)
+      }
     }
     if (!owned.length) differences.push('ownership')
     observed.push(c.id, c.getPluginData(owner), c.children.map(n => [n.id, n.type, n.name, n.getPluginData(role)]))
@@ -381,6 +404,9 @@ async function synchronize(figma, action, namespace, models, fileKey, baseline) 
       if (!s.c && !s.target) {
         createdMasters.push(c)
         c.x = right; c.y = 0; right += m.width + 40
+      }
+      for (const {collection, id} of s.modes.values()) {
+        if ((c.explicitVariableModes || {})[collection.id] !== id) c.setExplicitVariableModeForCollection(collection, id)
       }
       c.name = m.name; c.opacity = m.opacity === undefined ? 1 : m.opacity; c.layoutMode = 'HORIZONTAL'
       c.primaryAxisAlignItems = 'CENTER'; c.counterAxisAlignItems = 'CENTER'

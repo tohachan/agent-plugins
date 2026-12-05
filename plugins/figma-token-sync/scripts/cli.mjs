@@ -1,25 +1,35 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util'
+import { readFileSync } from 'node:fs'
+import { initProject } from '../lib/init.mjs'
 import { build } from '../lib/compiler.mjs'
 import { loadProfile } from '../lib/profile.mjs'
 import { withBridge } from '../lib/bridge.mjs'
-import { syncProject } from '../lib/workflow.mjs'
+import { replaySnapshot, syncProject } from '../lib/workflow.mjs'
 
-const usage = 'node scripts/cli.mjs <build|check|status|plan|pull|push|sync> --project DIR [--profile relative.json] [--file-key KEY] [--prefer figma|code|decision]'
-const commands = ['build', 'check', 'status', 'plan', 'pull', 'push', 'sync']
+const usage = [
+  'node scripts/cli.mjs <build|check|status|plan|pull|push|sync> --project DIR [--profile relative.json] [--file-key KEY] [--prefer figma|code|decision]',
+  'node scripts/cli.mjs init --project DIR [--profile relative.json] [--bridge-entry PATH]',
+  'node scripts/cli.mjs replay <diff|check|import> --snapshot FILE --project DIR [--profile relative.json] [--file-key KEY]',
+].join('\n')
+const commands = ['init', 'replay', 'build', 'check', 'status', 'plan', 'pull', 'push', 'sync']
 
 function options(args) {
   const { values, positionals } = parseArgs({
     args, allowPositionals: true,
-    options: { project: { type: 'string' }, profile: { type: 'string' }, 'file-key': { type: 'string' }, prefer: { type: 'string' } },
+    options: { project: { type: 'string' }, profile: { type: 'string' }, 'file-key': { type: 'string' }, prefer: { type: 'string' },
+      snapshot: { type: 'string' }, 'bridge-entry': { type: 'string' } },
   })
-  const [action] = positionals
-  if (positionals.length !== 1 || !commands.includes(action) || !values.project?.trim()) throw Error(usage)
+  const [action, replayAction] = positionals
+  if (action === 'replay' && (!values.snapshot || !['diff', 'check', 'import'].includes(replayAction))) throw Error(usage)
+  if (action !== 'replay' && values.snapshot) throw Error('--snapshot applies to replay')
+  if (action !== 'init' && values['bridge-entry']) throw Error('--bridge-entry applies to init')
+  if (positionals.length !== (action === 'replay' ? 2 : 1) || !commands.includes(action) || !values.project?.trim()) throw Error(usage)
   if (Object.values(values).some(value => !value.trim())) throw Error('Expected a nonempty option value')
-  if (['build', 'check'].includes(action) && values['file-key']) throw Error('--file-key applies to bridge commands')
+  if (['init', 'build', 'check'].includes(action) && values['file-key']) throw Error('--file-key applies to bridge and replay commands')
   if (action === 'sync' && !values['file-key']) throw Error('sync requires --file-key KEY')
   if (values.prefer && (action !== 'sync' || !['figma', 'code', 'decision'].includes(values.prefer))) throw Error('Use --prefer figma|code|decision with sync')
-  return { action, ...values }
+  return { action, replayAction, ...values }
 }
 
 async function main() {
@@ -30,9 +40,13 @@ async function main() {
     process.exitCode = 2
     throw error
   }
+  if (opts.action === 'init') return console.log(JSON.stringify(initProject(opts.project, opts.profile, opts['bridge-entry']), null, 2))
   const profile = loadProfile(opts.project, opts.profile)
   let result
-  if (['build', 'check'].includes(opts.action)) {
+  if (opts.action === 'replay') {
+    const record = JSON.parse(readFileSync(opts.snapshot, 'utf8'))
+    result = await replaySnapshot(opts.replayAction, profile, record, opts['file-key'])
+  } else if (['build', 'check'].includes(opts.action)) {
     build(profile, opts.action === 'check')
     result = { action: opts.action, outputs: profile.outputs }
   } else {
@@ -42,7 +56,7 @@ async function main() {
     }, opts['file-key'])
     if (opts.action === 'status' && !result.connected) process.exitCode = 1
   }
-  if (['decision', 'code-only', 'figma-only'].includes(result.status)) process.exitCode = 3
+  if (['drift', 'decision', 'code-only', 'figma-only'].includes(result.status)) process.exitCode = 3
   if (result.status === 'conflict') process.exitCode = 1
   console.log(JSON.stringify(result, null, 2))
 }

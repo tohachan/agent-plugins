@@ -35,6 +35,23 @@ test('independent consumer builds offline; check compares both artifacts without
   assert.equal(read(p, p.outputs.typescript), 'old')
 })
 
+test('shared token profile requires two distinct, named modes and a separate primitives collection', t => {
+  const p = fixture(t), file = projectPath(p, 'figma-token-sync.json')
+  const config = JSON.parse(readFileSync(file))
+  const load = () => {
+    writeFileSync(file, JSON.stringify(config))
+    return loadProfile(p.projectRoot)
+  }
+  config.figma.modes = {'colors-light': 'Light', 'colors-dark': 'Dark'}
+  assert.throws(load, /figma.modes/)
+  config.figma.collections['colors-dark'] = config.figma.collections['colors-light']
+  assert.deepEqual(load().figma.modes, config.figma.modes)
+  config.figma.modes['colors-dark'] = 'Light'
+  assert.throws(load, /distinct modes/)
+  delete config.figma.modes['colors-dark']
+  assert.throws(load, /missing colors-dark/)
+})
+
 test('compiler validates alias graph and group types before writing', t => {
   const p = fixture(t)
   const before = readCanonical(p)

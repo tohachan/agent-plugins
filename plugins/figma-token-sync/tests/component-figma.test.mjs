@@ -21,6 +21,8 @@ function fixture() {
       componentPropertyDefinitions: {}, componentPropertyReferences: {}, boundVariables: {},
       fontName: {family: 'Inter', style: 'Regular'}, lineHeight: {unit: 'AUTO'},
       getPluginData: key => data[key] || '', setPluginData: (key, value) => { data[key] = value },
+      explicitVariableModes: {},
+      setExplicitVariableModeForCollection(group, modeId) { this.explicitVariableModes[group.id] = modeId },
       setBoundVariable(field, v) {
         if (!v) { delete this.boundVariables[field]; return }
         this[field] = v.valuesByMode.base
@@ -267,4 +269,29 @@ test('a bound hover-opacity-only edit reports the original variable identity', a
   const unbound = await run('compare', [model])
   assert.equal(unbound.components[0].details[0].sameBinding, false)
   assert.equal(unbound.components[0].details[0].figmaBinding, null)
+})
+
+test('multi-mode color bindings follow local aliases and store the selected mode on each master', async () => {
+  const {figma, run, page} = fixture()
+  const collection = {id: 'palette', name: 'Palette', defaultModeId: 'other',
+    modes: [{modeId: 'day', name: 'Light'}, {modeId: 'night', name: 'Dark'}, {modeId: 'other', name: 'Contrast'}]}
+  const palette = {id: 'brand', name: 'brand', resolvedType: 'COLOR', variableCollectionId: collection.id,
+    valuesByMode: {day: {r: 1, g: 1, b: 1}, night: {r: 0, g: 0, b: 0}, other: {r: 1, g: 0, b: 0}}}
+  const alias = {type: 'VARIABLE_ALIAS', id: 'brand'}
+  figma.variables.getLocalVariableCollectionsAsync = async () => [collection]
+  figma.variables.getLocalVariablesAsync = async () => [palette, {...palette, name: 'action', id: 'semantic', valuesByMode: {day: alias, night: alias, other: alias}}]
+  const models = ['Light', 'Dark'].map((mode, i) => ({...button, key: mode, name: 'Theme=' + mode,
+    componentKey: 'action', setName: 'Action', variant: {Theme: mode}, fill: i ? '#000000' : '#ffffff',
+    modes: {Palette: mode}, bindings: {fill: ['Palette', 'action']}}))
+  const result = await run('push', models)
+  assert.equal(result.created, 2, JSON.stringify(result))
+  const [light, dark] = page.children[0].children
+  assert.deepEqual([light.explicitVariableModes.palette, dark.explicitVariableModes.palette], ['day', 'night'])
+  assert.equal((await run('compare', models)).status, 'equal')
+  dark.explicitVariableModes.palette = 'day'
+  assert.deepEqual((await run('compare', models)).components[1].differences, ['mode.Palette'])
+  assert.equal((await run('push', models)).updated, 1)
+  dark.children[0].explicitVariableModes.palette = 'day'
+  assert.equal((await run('push', models)).status, 'conflict')
+  assert.equal((await run('compare', [{...models[0], modes: {Palette: 'Unknown'}}])).status, 'conflict')
 })

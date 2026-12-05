@@ -4,17 +4,19 @@ Build CSS and TypeScript from DTCG tokens, exchange local Figma variables and st
 
 ## Quick start with a standalone token project
 
-From the root of an `agent-plugins` checkout, run these commands in a shell with Node 24.15 or later. They copy a [minimal project](tests/fixtures/minimal) with five DTCG documents and its own profile into a new directory.
+From the root of an `agent-plugins` checkout, initialize a project and verify its generated outputs.
 
 ```sh
 plugin_dir="$PWD/plugins/figma-token-sync"
 demo_dir=$(mktemp -d)
-cp -R "$plugin_dir/tests/fixtures/minimal/." "$demo_dir/"
+node "$plugin_dir/scripts/cli.mjs" init --project "$demo_dir"
 node "$plugin_dir/scripts/cli.mjs" build --project "$demo_dir"
 node "$plugin_dir/scripts/cli.mjs" check --project "$demo_dir"
 ```
 
-The build writes `build/theme.css` and `build/theme.ts` under `$demo_dir`. Change the accent color in `design/day.json` there and run `check` again to see the stale-output error. Run `build` followed by `check` to update and verify both files.
+`init` creates the missing token profile and five empty DTCG documents. Edit those documents under `tokens/canonical/` and rerun `build` to produce `src/styles/tokens.css` and `src/tokens/index.ts`. For a populated example with custom paths, see the [minimal fixture](tests/fixtures/minimal).
+
+In an existing project, pass its root as `--project` and optionally a project-relative `--profile config/tokens.json`. Rerunning `init` preserves existing files byte for byte and creates missing documents at the paths in the existing profile. If it finds `.storybook/main.*`, the report suggests the token CSS import and component capture setup. The consumer owns its Storybook preview, package scripts and theme global.
 
 ## Connect the example to Figma Desktop
 
@@ -30,18 +32,21 @@ git -C "$bridge_dir" checkout --detach d06223f3a9e45763bfd9abcf53c25b47b3519939
 
 Open your target design file in Figma Desktop. In **Plugins → Development → Import plugin from manifest…**, select `figma-desktop-bridge/manifest.json` inside `$bridge_dir`. Run **Figma Desktop Bridge** and keep its panel open in that file. The Local Mode server uses loopback WebSockets, normally on port 9223. This sync uses the Plugin API and works without a REST credential.
 
-Add the built server entry point to the example profile and check the responding file name and key. The CLI launches the server over stdio.
+Push and pull request CI builds that revision and tests the MCP handshake, the inputs for the two tools used by this plugin, and the disconnected Desktop response. To check another upstream revision, run the **Figma token sync** workflow manually with its upstream ref, or run the same check locally after building the server:
 
 ```sh
-node --input-type=commonjs - "$demo_dir/figma-token-sync.json" "$bridge_dir/dist/local.js" <<'NODE'
-const fs = require('node:fs')
-const [file, server] = process.argv.slice(2)
-const profile = JSON.parse(fs.readFileSync(file, 'utf8'))
-profile.bridge = { command: 'node', args: [server] }
-fs.writeFileSync(file, JSON.stringify(profile, null, 2) + '\n')
-NODE
+node "$plugin_dir/tests/integration/bridge-contract.mjs" "$bridge_dir/dist/local.js"
+```
+
+The check runs the server in a temporary home on a separate loopback port outside the Desktop Bridge discovery range. Live document acceptance uses the Desktop panel.
+
+The initialized profile launches the upstream server directly over stdio. With the default installation path, check the responding file name and key.
+
+```sh
 node "$plugin_dir/scripts/cli.mjs" status --project "$demo_dir"
 ```
+
+For a different checkout, pass `--bridge-entry "$bridge_dir/dist/local.js"` on the first `init`, or edit `bridge.args[0]` in the existing profile. With `bridge.command` set to `node`, a leading `~/` in its first argument resolves to the current user's home directory. Relative entry paths resolve from the consumer root.
 
 To preview a write, use `plan --project "$demo_dir" --file-key KEY` with the same CLI and the key returned by `status`. See [on-demand sync](#on-demand-sync-and-conflict-preference) for the first write and subsequent updates.
 
@@ -49,12 +54,35 @@ To preview a write, use `plan --project "$demo_dir" --file-key KEY` with the sam
 
 From the marketplace checkout, run `scripts/install.sh --local --plugin figma-token-sync` to install the skills for Claude Code and Codex. For local npm scripts and CI, use a pinned checkout or vendor the entire plugin directory, including its license.
 
-1. Copy the [minimal token profile](tests/fixtures/minimal/figma-token-sync.json) to your project root. Adjust its input paths, generated CSS and TypeScript paths, collection names, scopes, local style prefixes and validation commands. The [profile reference](profiles/README.md) describes the fields. For live sync, configure the server entry point as above.
+1. Run `init --project /path/to/project` to create the consumer profile and canonical documents. Adjust its input paths, generated CSS and TypeScript paths, collection names, scopes, local style prefixes and validation commands. The [profile reference](profiles/README.md) describes the fields. For live sync, configure the server entry point as above.
 2. Run `build` and `check` against the project's canonical files in an isolated copy. For an existing token system, save the current artifacts first and compare them with the generated files. Verify that the project's existing imports and theme selectors work with both themes.
 3. Point the project's build and sync commands at the pinned CLI. Keep Storybook imports, stories, toolbar and project checks in the consumer. Record the canonical location, skill names and checks in the project's agent instructions.
 4. For a live pilot, use a separate design file, pin its key, push twice, then pull. The second push should report zero changes. Compare canonical files before and after the pull. Change one managed variable in the pilot file and pull again to verify the reported path and CSS value.
 
+The [second-consumer acceptance report](docs/second-consumer-acceptance.md) records a live token and Toggle round trip in an independent application and gives the steps for repeating it.
+
 **Factory Inspector integration example.** The [Factory Inspector profile](examples/factory-inspector.json) shows how an existing project preserves its CSS/TypeScript output paths, typography and local validation commands. Its `tooling/figma/server.mjs` launcher belongs to that project. Other projects can use the upstream server directly as shown above. To roll back a migration, restore the original npm bindings and the pre-pilot canonical files, then rebuild. Use the saved Figma snapshot to review and reconcile any changes already written to the file.
+
+### Trust the local consumer profile
+
+Review profile changes before running a workflow in a checkout. Live commands start the configured `bridge.command` with `bridge.args`. Token imports (including offline imports) and syncs that rebuild or import local tokens run the configured `checks`. Component reconciliation can run `appearance.build` to rebuild Storybook. These are executable argument arrays launched from the consumer root with the invoking user's permissions. Recorded Figma data supplies token values. Executable paths and commands come from the consumer configuration.
+
+## Replay a saved token exchange offline
+
+Each live token plan or sync saves a raw `before.json` in its run record. A completed push also saves `after.json`. Copy one of these files into a reviewed CI fixture to reproduce what a pull would import. Snapshots contain local variable values, styles and file identity, so select fixtures appropriate for the repository's audience. The recording carries `snapshotVersion: 1`; unversioned raw token snapshots from plugin 0.3.0 are also supported. An unknown explicit version fails validation.
+
+```sh
+snapshot="$plugin_dir/tests/fixtures/replay/before.json"
+node "$plugin_dir/scripts/cli.mjs" replay diff --snapshot "$snapshot" --project "$demo_dir" --file-key offline-example
+node "$plugin_dir/scripts/cli.mjs" replay import --snapshot "$snapshot" --project "$demo_dir" --file-key offline-example
+node "$plugin_dir/scripts/cli.mjs" replay check --snapshot "$snapshot" --project "$demo_dir" --file-key offline-example
+```
+
+The sample's first `diff` returns 3 and lists two incoming tokens in a newly initialized project. Choose `import` to apply them. The final `check` returns 0. In CI, run `replay check` against the canonical files and both generated outputs committed with the fixture. Paths passed to `--snapshot` resolve from the current working directory. Supply the optional `--file-key` to reject a recording from another file.
+
+- `diff` computes incoming DTCG additions and updates against the current project and lists representable tokens present only in code. It preserves pull semantics for scoped names, aliases, units and browser-only expressions. The report compares token content within the profile's ownership.
+- `check` also compares CSS and TypeScript on disk to a build of the projected canonical documents. Both read-only commands print JSON, return 3 on drift and 0 on equality, and skip the bridge, consumer commands and run-record writes.
+- `import` applies the recorded pull, preserves code-only tokens, writes the generated outputs, saves a local run record with canonical backups, and executes the consumer's configured local checks. Replaying the same recording against the same baseline reproduces the token documents and generated outputs. Checks supplied by a consumer can have their own runtime or network requirements.
 
 ## Commands
 
@@ -81,7 +109,7 @@ Each bridge sync stores its raw input and derived files under the profile's snap
 
 ## Supported data
 
-The compiler supports sRGB colors, dimensions, durations, numbers, font families/weights, typography and shadow composites with DTCG references. Local Figma variables use one mode per managed collection. Managed styles use the configured prefixes and representable Plugin API properties. Unrepresentable styles are reported on pull; conflicts in managed styles stop the operation. The profile controls font substitutions, pixel conversion and CSS-only expressions. Verify the run's skipped items when moving between consumers.
+The compiler supports sRGB colors, dimensions, durations, numbers, font families/weights, typography and shadow composites with DTCG references. By default each variable collection has one mode. A profile can select two existing modes in a shared local color collection. See [theme collection mapping](profiles/theme-modes.md). Managed styles use the configured prefixes and representable Plugin API properties. Unrepresentable styles are reported on pull; conflicts in managed styles stop the operation. The profile controls font substitutions, pixel conversion and CSS-only expressions. Verify the run's skipped items when moving between consumers.
 
 Original compiler and sync adapter extracted from Factory Inspector. Upstream Desktop Bridge, its MCP server and the companion skills have independent releases. UI components, stories, palettes and consumer checks belong to each consumer.
 
@@ -106,6 +134,8 @@ Use a separate consumer profile, `figma-components.json`. A consumer owns its st
 }
 ```
 
+The optional top-level `themeGlobal` identifies the Storybook global your preview decorator reads. It defaults to `theme`. For example, if the decorator reads `globals.colorScheme`, set `"themeGlobal": "colorScheme"` in `figma-components.json`. Use the global’s actual values in `variants.themes[].value`, such as `light` and `dark`. Capture sends `globals=colorScheme:light` or `globals=colorScheme:dark` to each story. The variant selector must match how the decorator marks the themed page.
+
 Build the consumer’s Storybook. Capture uses the consumer’s `@playwright/test` or `playwright` installation to launch Chromium and render each profiled theme and state from the local static build. Install the configured font faces on the capture host and enable them in Figma. Capture checks the family and PostScript face actually used to render the label and reports a mismatch if Chromium substitutes a different face. Run the component CLI from any working directory.
 
 ```sh
@@ -116,7 +146,7 @@ node /path/to/figma-token-sync/scripts/components.mjs push --project /path/to/co
 
 `capture` emits the desired models from rendered stories, including resolved label, geometry, colors and optional SVG. Its input is the configured static Storybook build, so rebuild after changing the component, theme or story. `compare` reports component node IDs, field differences and ownership conflicts from the active file. Use that report when reviewing Figma-side edits for changes to the consumer's component code. `push` captures again, takes a fresh comparison as its baseline, applies a scoped update and compares again. All three commands support `--profile relative/path.json`. The stdout payload is JSON. Exit 0 means success, 3 means a read-only comparison found differences, 1 indicates a conflict or failed operation and 2 indicates invalid arguments.
 
-For an existing master, explicitly set `adopt` to a map from its Figma file key to its node ID, for example `{"TargetFileKey":"12:34"}`. Otherwise an unmanaged component with the requested name blocks the write. Component properties and managed layers are reconciled in place. Use the report to resolve competing edits or ambiguous children. After an interrupted write, compare the live file again. The capture model covers a centered horizontal control with an unwrapped text label and up to one flat, monochrome inline SVG. A variant matrix captures themes, interactive states and sizes from real stories. Figma groups the resulting masters in a local component set. Theme tokens remain in separate single-mode collections. Interactive behaviour, screen composition and other component structures remain consumer-owned. See the [component profile schema](profiles/components.schema.json).
+For an existing master, explicitly set `adopt` to a map from its Figma file key to its node ID, for example `{"TargetFileKey":"12:34"}`. Otherwise an unmanaged component with the requested name blocks the write. Component properties and managed layers are reconciled in place. Use the report to resolve competing edits or ambiguous children. After an interrupted write, compare the live file again. The capture model covers a centered horizontal control with an unwrapped text label and up to one flat, monochrome inline SVG. A variant matrix captures themes, interactive states and sizes from real stories. Figma groups the resulting masters in a local component set. Theme variants can remap collection names or select an existing Figma mode for the master. Interactive behaviour, screen composition and other component structures remain consumer-owned. See the [component profile schema](profiles/components.schema.json).
 
 ## On-demand sync and conflict preference
 

@@ -9,6 +9,7 @@
     "version": {"const": 1},
     "namespace": {"$ref": "#/$defs/key"},
     "storybookDir": {"$ref": "#/$defs/text"},
+    "themeGlobal": {"type": "string", "pattern": "^[a-zA-Z0-9_-]+$", "default": "theme", "description": "Storybook global that selects a theme in the preview decorator."},
     "bridge": {
       "type": "object",
       "required": ["command", "args"],
@@ -52,6 +53,7 @@
                   "properties": {
                     "value": {"$ref": "#/$defs/key"},
                     "selector": {"$ref": "#/$defs/text"},
+                    "modes": {"type": "object", "additionalProperties": {"$ref": "#/$defs/text"}},
                     "collections": {"type": "object", "additionalProperties": {"$ref": "#/$defs/text"}}
                   }
                 }

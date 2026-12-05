@@ -1,3 +1,4 @@
+import { sameVariableValue } from './color.mjs'
 import { faceWeight } from './style-values.mjs'
 import { applyStyles, prepareStyles } from './plugin-styles.mjs'
 
@@ -38,7 +39,8 @@ export function snapshotCode() {
 
 function orderedVariables(variables) {
   if (!Array.isArray(variables)) throw new Error('Expected an array of variables')
-  const key = ({ collection, name }) => JSON.stringify([collection, name])
+  const key = ({ collection, name, modeId }) => JSON.stringify([collection, name, modeId])
+  const metadata = new Map()
   const entries = new Map()
   const validName = name => typeof name === 'string' && name.trim().length > 0
   const rgba = value => value && ['r', 'g', 'b', 'a'].every(
@@ -50,6 +52,9 @@ function orderedVariables(variables) {
   ])
   for (const item of variables) {
     if (!validName(item.name) || !validName(item.collection)) throw new Error('Missing token or collection name')
+    if (item.modeId !== undefined || item.modeName !== undefined) {
+      if (![item.modeName, item.modeId, item.collectionId].every(validName)) throw new Error('Expected an existing collection and named mode')
+    }
     const path = key(item)
     if (entries.has(path)) throw new Error(`Duplicate token ${path}`)
     if (typeof item.description !== 'string' || !Array.isArray(item.scopes) ||
@@ -58,6 +63,10 @@ function orderedVariables(variables) {
     }
     const check = types.get(item.resolvedType)
     if (!check || !(item.value?.alias || check(item.value))) throw new Error(`Invalid value for ${path}`)
+    const physicalKey = JSON.stringify([item.collection, item.name])
+    const shared = JSON.stringify([item.id, item.collectionId, item.resolvedType, item.description, [...item.scopes].sort(), Boolean(item.modeId)])
+    if (metadata.has(physicalKey) && metadata.get(physicalKey) !== shared) throw new Error('Inconsistent shared variable metadata: ' + physicalKey)
+    metadata.set(physicalKey, shared)
     entries.set(path, item)
   }
   const visiting = new Set()
@@ -78,7 +87,7 @@ function orderedVariables(variables) {
   return [...sorted]
 }
 
-async function apply(figma, fileKey, variables, styles, prepare, writeStyles, baseline, read, fontWeight) {
+async function apply(figma, fileKey, variables, styles, prepare, writeStyles, baseline, read, fontWeight, equalValue) {
   if (figma.fileKey !== fileKey) throw new Error('Active file differs from the snapshot')
   const [collections, existing] = await Promise.all([
     figma.variables.getLocalVariableCollectionsAsync(),
@@ -90,7 +99,9 @@ async function apply(figma, fileKey, variables, styles, prepare, writeStyles, ba
   for (const item of variables) {
     const matches = collections.filter(c => c.name === item.collection)
     const collection = matches[0]
-    if (matches.length > 1 || (collection && collection.modes.length !== 1) ||
+    const modes = item.modeId && collection && collection.modes.filter(m => m.name === item.modeName)
+    if (matches.length > 1 || (item.modeId ? !modes || modes.length !== 1 || modes[0].modeId !== item.modeId :
+        collection && collection.modes.length !== 1) ||
         (item.collectionId && (!collection || collection.id !== item.collectionId))) {
       throw new Error('Ambiguous, changed or multi-mode collection: ' + item.collection)
     }
@@ -99,20 +110,10 @@ async function apply(figma, fileKey, variables, styles, prepare, writeStyles, ba
     const variable = found[0]
     if (found.length > 1 || (variable && variable.resolvedType !== item.resolvedType) ||
         (item.id && (!variable || variable.id !== item.id)) ||
-        (variable && variable.valuesByMode[collection.defaultModeId] === undefined)) {
+        (variable && variable.valuesByMode[item.modeId || collection.defaultModeId] === undefined)) {
       throw new Error('Ambiguous or changed variable: ' + path(item))
     }
     paths.set(path(item), variable)
-  }
-  function equalValue(current, value) {
-    if (current === value) return true
-    if (typeof current === 'number' && typeof value === 'number') return Math.fround(current) === Math.fround(value)
-    if (!current || !value || typeof current !== 'object' || typeof value !== 'object') return false
-    if (value.type === 'VARIABLE_ALIAS') return value.type === current.type && value.id === current.id
-    return ['r', 'g', 'b', 'a'].every(ch => {
-      const before = ch === 'a' && current[ch] === undefined ? 1 : current[ch]
-      return Math.fround(before) === Math.fround(value[ch])
-    })
   }
   const styleEdits = await prepare(figma, styles, fontWeight)
   if (baseline) {
@@ -127,8 +128,8 @@ async function apply(figma, fileKey, variables, styles, prepare, writeStyles, ba
     if (normalize(current) !== normalize(baseline)) throw new Error('Figma changed after the snapshot. Take a fresh snapshot.')
   }
   let result
-  let created = 0
-  let updated = 0
+  const created = new Set()
+  const updated = new Set()
   const rollback = []
   try {
     for (const item of variables) {
@@ -138,14 +139,14 @@ async function apply(figma, fileKey, variables, styles, prepare, writeStyles, ba
         groups.set(item.collection, collection)
         rollback.push(() => collection.remove())
       }
-      const mode = collection.defaultModeId
+      const mode = item.modeId || collection.defaultModeId
       let variable = paths.get(path(item))
-      const wasExisting = Boolean(variable)
-      if (!wasExisting) {
+      const wasExisting = Boolean(variable) && !created.has(variable.id)
+      if (!variable) {
         variable = figma.variables.createVariable(item.name, collection, item.resolvedType)
         paths.set(path(item), variable)
         rollback.push(() => variable.remove())
-        created++
+        created.add(variable.id)
       }
       const value = item.value && item.value.alias
         ? figma.variables.createVariableAlias(paths.get(path(item.value.alias))) : item.value
@@ -167,7 +168,7 @@ async function apply(figma, fileKey, variables, styles, prepare, writeStyles, ba
         variable.description = item.description
         if (wasExisting) rollback.push(() => { variable.description = oldDescription })
       }
-      if (wasExisting && (changeValue || changeScopes || changeDescription)) updated++
+      if (wasExisting && (changeValue || changeScopes || changeDescription)) updated.add(variable.id)
     }
     result = await writeStyles(figma, styleEdits, rollback)
   } catch (error) {
@@ -178,7 +179,7 @@ async function apply(figma, fileKey, variables, styles, prepare, writeStyles, ba
     if (failures.length) throw new Error(String(error) + '; rollback incomplete: ' + failures.join(', '))
     throw error
   }
-  return { fileKey, created, updated, unchanged: variables.length - created - updated, styles: result }
+  return { fileKey, created: created.size, updated: updated.size, unchanged: paths.size - created.size - updated.size, styles: result }
 }
 
 export function pushCode({ fileKey, variables, styles = [] }, baseline = null) {
@@ -194,5 +195,5 @@ export function pushCode({ fileKey, variables, styles = [] }, baseline = null) {
     names.add(key)
   }
   const encode = data => 'JSON.parse(' + JSON.stringify(JSON.stringify(data)) + ')'
-  return `return (${apply})(figma, ${JSON.stringify(fileKey)}, ${encode(sorted)}, ${encode(styles)}, ${prepareStyles}, ${applyStyles}, ${encode(baseline)}, ${snapshot}, ${faceWeight})`
+  return `return (${apply})(figma, ${JSON.stringify(fileKey)}, ${encode(sorted)}, ${encode(styles)}, ${prepareStyles}, ${applyStyles}, ${encode(baseline)}, ${snapshot}, ${faceWeight}, ${sameVariableValue})`
 }

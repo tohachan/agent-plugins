@@ -111,6 +111,15 @@
           },
           "additionalProperties": false
         },
+        "modes": {
+          "type": "object",
+          "required": ["colors-light", "colors-dark"],
+          "properties": {
+            "colors-light": {"$ref": "#/$defs/text"},
+            "colors-dark": {"$ref": "#/$defs/text"}
+          },
+          "additionalProperties": false
+        },
         "stylePrefixes": {
           "type": "object",
           "required": [

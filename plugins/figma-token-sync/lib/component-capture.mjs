@@ -176,7 +176,7 @@ export async function captureComponents(projectRoot, profile) {
       if (entries?.[id]?.type !== 'story') throw Error('Story missing from built index: ' + id)
       const page = await context.newPage()
       try {
-        const query = new URLSearchParams({ id, viewMode: 'story', globals: 'theme:' + (entry.theme || 'light'), autoplay: '0' })
+        const query = new URLSearchParams({ id, viewMode: 'story', globals: (profile.themeGlobal ?? 'theme') + ':' + (entry.theme || 'light'), autoplay: '0' })
         if (entry.args) query.set('args', entry.args)
         await page.goto(origin + '/iframe.html?' + query)
         const target = page.locator('#storybook-root').locator(spec.selector)

@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
-import { px, rgba } from './color.mjs'
+import { px, rgba, sameVariableValue } from './color.mjs'
 import { normalizeFontWeight } from './compiler.mjs'
 import { shadows, typography } from './style-values.mjs'
 
@@ -25,28 +25,48 @@ function managedStyle(settings, section, name) {
 }
 
 function inventory(snapshot, settings) {
-  const roleByName = new Map(Object.entries(settings.collections).map(([role, name]) => [name, role]))
-  const groups = new Map()
   const byRole = new Map()
   const byId = new Map()
   const byPath = new Map()
-  for (const c of snapshot.collections) {
-    const role = roleByName.get(c.name)
-    if (!role) continue
-    if (c.modes.length !== 1 || c.modes[0].modeId !== c.defaultModeId) throw new Error('Expected one mode in ' + c.name)
-    if (byRole.has(role) || groups.has(c.id)) throw new Error('Duplicate collection ' + c.name)
-    groups.set(c.id, { role, collection: c })
-    byRole.set(role, c)
+  const rolesByCollection = new Map()
+  for (const [role, name] of Object.entries(settings.collections)) {
+    const matches = snapshot.collections.filter(c => c.name === name)
+    const collection = matches[0]
+    const modeName = settings.modes?.[role]
+    if (matches.length > 1) throw new Error('Duplicate collection ' + name)
+    if (!collection) {
+      if (modeName) throw new Error('Missing existing collection ' + name)
+      continue
+    }
+    let modeId = collection.defaultModeId
+    if (modeName) {
+      const modes = collection.modes.filter(mode => mode.name === modeName)
+      if (modes.length !== 1 || !modes[0].modeId || collection.modes.filter(m => m.modeId === modes[0].modeId).length !== 1) {
+        throw new Error('Missing or ambiguous mode ' + name + '/' + modeName)
+      }
+      modeId = modes[0].modeId
+    } else if (collection.modes.length !== 1 || collection.modes[0].modeId !== modeId) {
+      throw new Error('Expected one mode in ' + name)
+    }
+    const entry = { collection, modeId, role }
+    byRole.set(role, entry)
+    const roles = rolesByCollection.get(collection.id) ?? []
+    if (roles.some(row => row.collection !== collection)) throw new Error('Duplicate collection ID ' + collection.id)
+    roles.push(entry)
+    rolesByCollection.set(collection.id, roles)
   }
   for (const v of snapshot.variables) {
-    const group = groups.get(v.variableCollectionId)
-    if (!group) continue
-    const path = names(group.role, v.name)
-    if (byPath.has(path) || byId.has(v.id)) throw new Error('Duplicate variable ' + v.name)
-    byPath.set(path, v)
+    const roles = rolesByCollection.get(v.variableCollectionId)
+    if (!roles) continue
+    if (byId.has(v.id)) throw new Error('Duplicate variable ID ' + v.id)
     byId.set(v.id, v)
+    for (const {role, modeId} of roles) {
+      if (byPath.has(names(role, v.name))) throw new Error('Duplicate variable ' + v.name)
+      if (!Object.hasOwn(v.valuesByMode, modeId)) throw new Error('Missing mode value at ' + role + '/' + v.name)
+      byPath.set(names(role, v.name), v)
+    }
   }
-  return { groups, byRole, byId, byPath }
+  return { rolesByCollection, byRole, byId, byPath }
 }
 
 function entries(group, path = [], groupType) {
@@ -126,10 +146,48 @@ function sourceName(path, token, settings) {
   return token.$extensions?.[settings.figmaExtension]?.name ?? path.replaceAll('.', '/')
 }
 
+function mappedCatalog(docs, settings) {
+  const index = catalog(docs)
+  if (settings.modes) {
+    const dark = new Map([...index.all.get('colors-light'), ...index.all.get('colors-dark')])
+    index.all.set('colors-dark', dark)
+  }
+  return index
+}
+
+// A pull can restore local metadata that would be invalid to publish to a shared variable.
+export function inspectResources({ figma: settings }, snapshot, docs) {
+  const { byPath } = inventory(snapshot, settings)
+  const index = mappedCatalog(docs, settings)
+  const skipped = []
+  const missing = new Set()
+  let variables = 0
+  let styles = 0
+  for (const [section, tokens] of index.all) {
+    for (const [path, token] of tokens) {
+      if (skipCSS(token, settings)) {
+        skipped.push(path)
+        continue
+      }
+      const name = sourceName(path, token, settings)
+      if (Object.hasOwn(styleKinds, section)) {
+        if (!managedStyle(settings, section, name)) continue
+        styles++
+        const local = section === 'typography' ? snapshot.textStyles : snapshot.effectStyles
+        if (!local.some(style => style.name === name)) missing.add(styleKinds[section] + '/' + name)
+      } else {
+        variables++
+        if (!byPath.has(names(section, name))) missing.add(settings.collections[section] + '/' + name)
+      }
+    }
+  }
+  return { variables, styles, cssOnly: skipped, codeOnly: [...missing].sort() }
+}
+
 export function createPlan({ figma: settings }, snapshot, docs) {
   if (!snapshot.fileKey) throw new Error('A snapshot of the active Figma file is required')
   const { byPath, byRole } = inventory(snapshot, settings)
-  const index = catalog(docs)
+  const index = mappedCatalog(docs, settings)
   const variables = []
   const styles = []
   const skipped = []
@@ -162,17 +220,32 @@ export function createPlan({ figma: settings }, snapshot, docs) {
       if (ref) {
         const target = index.locate(section, ref)
         if (skipCSS(target.token, settings)) throw new Error('Figma alias targets a CSS expression: ' + ref)
-        value = { alias: { collection: settings.collections[target.group], name: sourceName(ref, target.token, settings) } }
+        value = { alias: { collection: settings.collections[target.group], name: sourceName(ref, target.token, settings),
+          ...(settings.modes?.[target.group] && { modeId: byRole.get(target.group).modeId }) } }
       } else value = projected(type, token.$value, settings)
       variables.push({ name, collection: settings.collections[section], description: token.$description ?? '',
-        collectionId: byRole.get(section)?.id, id: previous?.id, resolvedType,
+        collectionId: byRole.get(section)?.collection.id,
+        ...(settings.modes?.[section] && { modeId: byRole.get(section).modeId, modeName: settings.modes[section] }), id: previous?.id, resolvedType,
         scopes: scopes(name, type, settings), value })
+    }
+  }
+  if (settings.modes) {
+    const modeRows = variables.filter(row => row.modeId)
+    const siblings = new Map()
+    for (const row of modeRows) {
+      const previous = siblings.get(row.name)
+      if (previous && (previous.resolvedType !== row.resolvedType || previous.description !== row.description ||
+          !isDeepStrictEqual(previous.scopes, row.scopes))) throw new Error('Shared variable metadata differs between modes: ' + row.name)
+      siblings.set(row.name, row)
+    }
+    if (siblings.size * 2 !== modeRows.length) {
+      throw new Error('Shared collection requires matching Figma variable names in both color documents')
     }
   }
   return { fileKey: snapshot.fileKey, variables, styles, skipped }
 }
 
-// Preserve original units, font fallbacks and aliases across Figma's float32 storage.
+// Composite styles can involve conversions such as percent line heights and unit scaling.
 function equivalent(a, b) {
   if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b) < 1e-6 * Math.max(1, Math.abs(a), Math.abs(b))
   if (a === b) return true
@@ -181,7 +254,7 @@ function equivalent(a, b) {
 }
 
 function importValue(type, raw, value, settings) {
-  if (value !== undefined && equivalent(projected(type, value, settings), raw)) return value
+  if (value !== undefined && sameVariableValue(projected(type, value, settings), raw)) return value
   if (type === 'color') return rgba(raw)
   if (type === 'duration') return value?.unit === 's' ? { unit: 's', value: raw / 1000 } : { unit: 'ms', value: raw }
   if (type === 'dimension') return value?.unit === 'rem' ? { unit: 'rem', value: raw / settings.rootPixels } : px(raw)
@@ -278,24 +351,34 @@ function mergeStyle(section, raw, observed, alternatives, settings) {
 export function fromSnapshot({ figma: settings }, snapshot, source) {
   const docs = structuredClone(source)
   const index = catalog(docs)
-  const { groups, byId } = inventory(snapshot, settings)
+  const { rolesByCollection, byId, byRole } = inventory(snapshot, settings)
+  const lightByName = new Map([...index.all.get('colors-light')].map(([path, token]) => [sourceName(path, token, settings), [path, token]]))
+  const darkByName = new Set([...index.all.get('colors-dark')].map(([path, token]) => sourceName(path, token, settings)))
   const positions = new Map()
   for (const v of byId.values()) {
-    const section = groups.get(v.variableCollectionId).role
-    const { token, path } = location(docs[section], v.name, index.all.get(section), settings)
-    if (skipCSS(token, settings)) throw new Error('Figma name collides with browser-only expression ' + path)
-    const type = token.$type ?? index.all.get(section).get(path)?.$type ?? infer(v)
-    if (!type || resolvedTypes[type] !== v.resolvedType) throw new Error('Unsupported variable type at ' + v.name)
-    if (!index.all.get(section).has(path)) token.$type = type
-    positions.set(v.id, { section, token, path, type })
+    for (const {role: section, modeId} of rolesByCollection.get(v.variableCollectionId)) {
+      let table = index.all.get(section)
+      const inherited = settings.modes && section === 'colors-dark' && !darkByName.has(v.name) && lightByName.get(v.name)
+      if (inherited) {
+        // A sparse override inherits the same literal or the same variable alias through CSS.
+        if (sameVariableValue(v.valuesByMode[modeId], v.valuesByMode[byRole.get('colors-light').modeId])) continue
+        table = new Map([inherited])
+      }
+      const { token, path } = location(docs[section], v.name, table, settings)
+      if (inherited) Object.assign(token, structuredClone(inherited[1]))
+      if (skipCSS(token, settings)) throw new Error('Figma name collides with browser-only expression ' + path)
+      const type = token.$type ?? index.all.get(section).get(path)?.$type ?? infer(v)
+      if (!type || resolvedTypes[type] !== v.resolvedType) throw new Error('Unsupported variable type at ' + v.name)
+      if (!index.all.get(section).has(path)) token.$type = type
+      positions.set(names(v.id, section), { v, section, modeId, token, path, type })
+    }
   }
   // Index every name before decoding values. Newly observed targets may appear after their aliases.
   const incoming = new Set([...positions.values()].map(p => names(p.section, p.path)))
-  for (const [id, { section, token, type }] of positions) {
-    const v = byId.get(id)
-    const raw = v.valuesByMode[groups.get(v.variableCollectionId).collection.defaultModeId]
+  for (const { v, section, modeId, token, type } of positions.values()) {
+    const raw = v.valuesByMode[modeId]
     if (raw?.type === 'VARIABLE_ALIAS') {
-      const target = positions.get(raw.id)
+      const target = referenceSections(section).map(role => positions.get(names(raw.id, role))).find(Boolean)
       const resolvedGroup = target && referenceSections(section).find(group =>
         incoming.has(names(group, target.path)) || index.all.get(group).has(target.path))
       if (!target || target.type !== type || resolvedGroup !== target.section) {
@@ -359,13 +442,14 @@ export function tokenChanges(before, after) {
 // Verify observed properties, including picker scopes, which are projected from policy on push.
 export function verifyReadback(profile, snapshot, source, originalPlan) {
   const plan = createPlan(profile, snapshot, source)
-  const { byId, groups } = inventory(snapshot, profile.figma)
-  const variables = new Map(plan.variables.map(v => [names(v.collection, v.name), v]))
+  const { byId, rolesByCollection } = inventory(snapshot, profile.figma)
+  const key = item => JSON.stringify([item.collection, item.name, item.modeId])
+  const variables = new Map(plan.variables.map(v => [key(v), v]))
   if (originalPlan) {
     const styles = new Map(plan.styles.map(s => [names(s.kind, s.name), s]))
     for (const item of originalPlan.variables) {
-      const observed = variables.get(names(item.collection, item.name))
-      if (!observed || (item.id && observed.id !== item.id) ||
+      const observed = variables.get(key(item))
+      if (!observed || observed.modeName !== item.modeName || (item.id && observed.id !== item.id) ||
           (item.collectionId && observed.collectionId !== item.collectionId)) {
         throw new Error('Figma variable identity changed at ' + item.name)
       }
@@ -378,13 +462,13 @@ export function verifyReadback(profile, snapshot, source, originalPlan) {
   for (const expected of plan.variables) {
     const actual = byId.get(expected.id)
     if (!actual) throw new Error('Figma read-back missing variable ' + expected.name)
-    const mode = groups.get(actual.variableCollectionId).collection.defaultModeId
+    const mode = expected.modeId ?? rolesByCollection.get(actual.variableCollectionId)[0].modeId
     let value = expected.value
     if (value?.alias) {
-      const target = variables.get(names(value.alias.collection, value.alias.name))
+      const target = variables.get(key(value.alias))
       value = { type: 'VARIABLE_ALIAS', id: target.id }
     }
-    if (!equivalent(actual.valuesByMode[mode], value) || actual.description !== expected.description ||
+    if (!sameVariableValue(actual.valuesByMode[mode], value) || actual.description !== expected.description ||
         !isDeepStrictEqual([...actual.scopes].sort(), [...expected.scopes].sort())) {
       throw new Error('Figma read-back differs at ' + expected.collection + '/' + expected.name)
     }

@@ -1,8 +1,10 @@
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { snapshotCode, pushCode } from './plugin-code.mjs'
 import { withStdioServer } from './mcp-stdio.mjs'
 
-function diagnose(reply, expectedKey) {
+export function diagnose(reply, expectedKey) {
   const ws = reply.transport?.websocket
   const files = ws?.connectedFiles?.length ?? 0
   const fileKey = reply.currentFileKey
@@ -18,7 +20,10 @@ function diagnose(reply, expectedKey) {
 export async function withBridge(profile, callback, expectedKey) {
   if (!profile.bridge) throw new Error('Configure bridge.command and bridge.args for Figma operations')
   const { command, args } = profile.bridge
-  return withStdioServer(command, args, profile.projectRoot, async call => {
+  const serverArgs = command === 'node' && args[0]?.startsWith('~/')
+    ? [join(homedir(), args[0].slice(2)), ...args.slice(1)]
+    : args
+  return withStdioServer(command, serverArgs, profile.projectRoot, async call => {
     async function status(key, discover) {
       const deadline = Date.now() + (discover ? 30000 : 0)
       do {

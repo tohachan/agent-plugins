@@ -25,6 +25,7 @@ export function expandVariants(spec) {
           key: base ? key : key + '::' + values.join(':'), componentKey: key, setName: name,
           variant, name: Object.entries(variant).map(([k,v]) => k + '=' + v).join(', '),
           cssSelector: theme.selector + ' ' + cssSelector + (size?.selector || '') + (state?.selector || ''),
+          ...(theme.modes && {modes: theme.modes}),
           theme: theme.value, interaction: state?.value || 'default',
           args: [size?.args, state?.args].filter(Boolean).join(';'),
           adopt: base ? adopt : {}, bindings: mapped,

@@ -1,6 +1,6 @@
 {
   "name": "figma-token-sync",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Compile design tokens, synchronize local Figma variables and styles, and synchronize profiled Storybook variants with editable Figma components through Desktop Bridge.",
   "license": "MIT",
   "keywords": [

@@ -45,7 +45,9 @@ test('plan records evidence, leaves source and outputs alone, and calls only sna
   const plan = await syncProject('plan', profile, readOnly())
   const directory = join(profile.projectRoot, plan.record)
   assert.equal(json(join(directory, 'plan.json')).fileKey, before.fileKey)
-  assert.equal(json(join(directory, 'before.json')).variables.length, 1)
+  const recording = json(join(directory, 'before.json'))
+  assert.equal(recording.variables.length, 1)
+  assert.equal(recording.snapshotVersion, 1)
   assert.equal(json(join(directory, 'before.dtcg.json')).primitives.gutter.$value.value, 2)
   assert.equal(json(join(profile.projectRoot, profile.files.primitives)).gutter.$value.value, 1)
   assert.equal(existsSync(join(profile.projectRoot, profile.outputs.css)), false)
@@ -122,4 +124,32 @@ test('overlapping writes leave the first owner in control of its lock', async t 
     finish(before)
     await first
   }
+})
+
+test('Figma and decision preferences can reconcile metadata that is invalid to push to shared modes', async t => {
+  const profile = consumer(t)
+  profile.figma.collections['colors-light'] = 'Palette'
+  profile.figma.collections['colors-dark'] = 'Palette'
+  profile.figma.modes = { 'colors-light': 'Light', 'colors-dark': 'Dark' }
+  for (const role of Object.keys(profile.files)) writeFileSync(join(profile.projectRoot, profile.files[role]), '{}')
+  const snapshot = json(fileURLToPath(new URL('fixtures/multimode/before.json', import.meta.url)))
+  const bridge = { status: { connected: true }, snapshot: async () => structuredClone(snapshot) }
+  await syncProject('pull', profile, bridge)
+  const darkPath = join(profile.projectRoot, profile.files['colors-dark'])
+  const original = json(darkPath)
+  const edited = structuredClone(original)
+  edited.accent.$description = 'A local mode-specific description'
+  writeFileSync(darkPath, JSON.stringify(edited))
+  const decision = await syncProject('sync', profile, bridge, 'decision')
+  assert.equal(decision.status, 'decision')
+  assert.deepEqual(decision.incoming.updated, ['colors-dark/accent'])
+  assert.match(decision.mismatch, /metadata differs/)
+  assert.deepEqual(json(darkPath), edited)
+  await assert.rejects(syncProject('sync', profile, bridge, 'code'), /metadata differs/)
+  await assert.rejects(syncProject('push', profile, bridge), /metadata differs/)
+  const imported = await syncProject('sync', profile, bridge, 'figma')
+  assert.equal(imported.status, 'imported')
+  assert.deepEqual(imported.updated, ['colors-dark/accent'])
+  assert.deepEqual(json(darkPath), original)
+  assert.equal((await syncProject('sync', profile, bridge, 'figma')).status, 'equal')
 })

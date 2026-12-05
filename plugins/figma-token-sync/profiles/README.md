@@ -7,8 +7,9 @@ Place `figma-token-sync.json` at the project root, or pass its project-relative 
 | `files` | Five DTCG JSON input paths. Keys identify roles (light/base colors, dark overrides, shared primitives, text styles, effect styles). File names are arbitrary. |
 | `outputs` | Generated CSS custom properties and typed TypeScript exports. |
 | `themes` | CSS selectors for the light/base and dark override blocks. |
-| `figma.collections` | Exact local collection names for the three variable roles, each with one mode. |
+| `figma.collections` | Exact local collection names for the three variable roles. By default each has a distinct, single-mode collection. |
 | `figma.stylePrefixes` | Name prefixes identifying owned local text/effect styles of each kind. An empty list gives the project no prefix matches for that kind. |
+| `figma.modes` | Optional names of the two existing modes in a shared color collection. See [theme collection mapping](theme-modes.md). |
 | `figma.rootPixels` | Positive px-per-rem conversion in the Figma adapter. CSS keeps the source units. |
 | `figma.fontFallbacks` | Preferred Figma faces for generic CSS family names. |
 | `figma.scopeRules` | Ordered rules for a variable's type and optional name regular expression. The first match supplies its picker scopes. |

@@ -1,0 +1,38 @@
+{
+  "fileKey": "multimode-fixture",
+  "fileName": "Shared palette fixture",
+  "collections": [
+    {
+      "id": "palette",
+      "name": "Palette",
+      "defaultModeId": "contrast",
+      "modes": [
+        {"name": "Contrast", "modeId": "contrast"},
+        {"name": "Dark", "modeId": "night"},
+        {"name": "Light", "modeId": "day"}
+      ]
+    }
+  ],
+  "variables": [
+    {
+      "id": "semantic", "name": "action", "resolvedType": "COLOR", "variableCollectionId": "palette",
+      "scopes": ["FRAME_FILL"], "description": "Primary interaction.",
+      "valuesByMode": {
+        "contrast": {"type": "VARIABLE_ALIAS", "id": "brand"},
+        "night": {"type": "VARIABLE_ALIAS", "id": "brand"},
+        "day": {"type": "VARIABLE_ALIAS", "id": "brand"}
+      }
+    },
+    {
+      "id": "brand", "name": "accent", "resolvedType": "COLOR", "variableCollectionId": "palette",
+      "scopes": ["FRAME_FILL"], "description": "Action fill.",
+      "valuesByMode": {
+        "contrast": {"r": 0, "g": 0, "b": 0, "a": 1},
+        "night": {"r": 1, "g": 0.4, "b": 0, "a": 1},
+        "day": {"r": 0, "g": 0.4, "b": 1, "a": 1}
+      }
+    }
+  ],
+  "textStyles": [],
+  "effectStyles": []
+}

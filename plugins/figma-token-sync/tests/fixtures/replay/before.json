@@ -1,0 +1,16 @@
+{
+  "snapshotVersion": 1,
+  "fileKey": "offline-example",
+  "fileName": "Offline fixture",
+  "collections": [
+    {"id":"scale", "name":"primitives", "defaultModeId":"m", "modes":[{"modeId":"m","name":"Default"}]}
+  ],
+  "variables": [
+    {"id":"s", "name":"space/small", "variableCollectionId":"scale", "resolvedType":"FLOAT",
+      "description":"Small gap", "scopes":["GAP"], "valuesByMode":{"m":8}},
+    {"id":"alias", "name":"space/inset", "variableCollectionId":"scale", "resolvedType":"FLOAT",
+      "description":"Control inset", "scopes":["GAP"], "valuesByMode":{"m":{"type":"VARIABLE_ALIAS","id":"s"}}}
+  ],
+  "textStyles": [],
+  "effectStyles": []
+}

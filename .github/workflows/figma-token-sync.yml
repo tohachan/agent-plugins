@@ -1,6 +1,14 @@
 name: Figma token sync
 
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      upstream_ref:
+        description: "Candidate southleft/figma-console-mcp ref to test"
+        required: true
+        default: "main"
 
 permissions:
   contents: read
@@ -18,3 +26,49 @@ jobs:
           node-version: '24.15.0'
       - name: Test Figma token sync
         run: node --test plugins/figma-token-sync/tests/*.test.mjs
+
+  bridge-contract:
+    name: ${{ github.event_name == 'workflow_dispatch' && 'Upstream candidate contract' || 'Pinned bridge contract' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: southleft/figma-console-mcp
+          ref: ${{ inputs.upstream_ref || 'd06223f3a9e45763bfd9abcf53c25b47b3519939' }}
+          path: bridge-upstream
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.15.0'
+      - name: Build local upstream server
+        working-directory: bridge-upstream
+        run: |
+          git rev-parse HEAD
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build:local
+      - name: Check stdio contract without Desktop
+        run: node plugins/figma-token-sync/tests/integration/bridge-contract.mjs bridge-upstream/dist/local.js
+
+  storybook-capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: tools/frontend-checks
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '26.14.0'
+          cache: npm
+          cache-dependency-path: tools/frontend-checks/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm exec -- playwright install --with-deps chromium
+      - name: Capture default and custom theme globals in Chromium
+        run: node ../../plugins/figma-token-sync/tests/integration/theme-capture.mjs node_modules

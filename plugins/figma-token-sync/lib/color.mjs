@@ -23,3 +23,16 @@ export function cssColor(color) {
   }
   return `color(srgb ${components.join(' ')} / ${alpha})`
 }
+
+// Also serialized into the Desktop Bridge write batch. Compare variable channels and
+// scalar values at Figma's storage precision so a clean pull is a clean push.
+export function sameVariableValue(current, value) {
+  if (current === value) return true
+  if (typeof current === 'number' && typeof value === 'number') return Math.fround(current) === Math.fround(value)
+  if (!current || !value || typeof current !== 'object' || typeof value !== 'object') return false
+  if (current.type === 'VARIABLE_ALIAS' || value.type === 'VARIABLE_ALIAS') {
+    return current.type === value.type && current.id === value.id
+  }
+  const channel = (color, key) => key === 'a' && color.a === undefined ? 1 : color[key]
+  return ['r', 'g', 'b', 'a'].every(key => Math.fround(channel(current, key)) === Math.fround(channel(value, key)))
+}

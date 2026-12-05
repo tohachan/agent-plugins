@@ -1,6 +1,7 @@
 // MCP stdio uses newline-delimited JSON-RPC. A server process belongs to exactly one sync.
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
+import manifest from '../.codex-plugin/plugin.json' with { type: 'json' }
 
 export async function withStdioServer(command, args, cwd, callback) {
   const env = {}
@@ -59,7 +60,7 @@ export async function withStdioServer(command, args, cwd, callback) {
   }
   try {
     const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {},
-      clientInfo: { name: 'figma-token-sync', version: '0.1.0' } })
+      clientInfo: { name: manifest.name, version: manifest.version } })
     if (!init?.capabilities?.tools) throw new Error('Configured process does not offer MCP tools')
     send({ method: 'notifications/initialized' })
     return await callback(async (name, args) => {
@@ -67,7 +68,7 @@ export async function withStdioServer(command, args, cwd, callback) {
       const item = result.content?.find(c => c.type === 'text')
       if (result.isError || !item) throw new Error('MCP ' + name + ': ' + (item?.text || 'missing result'))
       return JSON.parse(item.text)
-    })
+    }, cursor => rpc('tools/list', cursor ? { cursor } : {}))
   } finally {
     lines.close()
     child.stdin.end()

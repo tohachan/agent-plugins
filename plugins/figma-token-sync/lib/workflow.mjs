@@ -1,12 +1,13 @@
+import { decodeSnapshot, recordedSnapshot } from './recording.mjs'
 import { preference } from './preference.mjs'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, unlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { build, compileTokens, readCanonical, sortedStringify } from './compiler.mjs'
 import { canonicalNames, projectPath } from './profile.mjs'
 import { writeProjectFiles } from './files.mjs'
-import { createPlan, fromSnapshot, tokenChanges, verifyReadback } from './exchange.mjs'
+import { createPlan, fromSnapshot, inspectResources, tokenChanges, verifyReadback } from './exchange.mjs'
 
 function save(directory, name, value) {
   writeFileSync(join(directory, name), sortedStringify(value), { flag: 'wx', mode: 0o600 })
@@ -24,9 +25,16 @@ function runChecks(profile) {
   }
 }
 
-function pull(profile, directory, source, projection) {
+function codeOnlyItems(plan) {
+  const names = [
+    ...plan.variables.filter(item => !item.id).map(item => item.collection + '/' + item.name),
+    ...plan.styles.filter(item => !item.id).map(item => item.kind + '/' + item.name),
+  ]
+  return [...new Set(names)].sort()
+}
+
+function pull(profile, directory, source, projection, compiled = compileTokens(profile, projection.docs)) {
   const { docs, skippedStyles } = projection
-  const compiled = compileTokens(profile, docs)
   const changed = canonicalNames.filter(name => !isDeepStrictEqual(docs[name], source[name]))
   const changes = { changed, ...tokenChanges(source, docs), skippedStyles }
   save(directory, 'changes.json', changes)
@@ -50,26 +58,34 @@ async function perform(action, profile, bridge, directory, side) {
   const source = readCanonical(profile)
   compileTokens(profile, source)
   const before = await bridge.snapshot()
-  save(directory, 'before.json', before)
+  save(directory, 'before.json', recordedSnapshot(before))
   const projection = fromSnapshot(profile, before, source)
   save(directory, 'before.dtcg.json', projection.docs)
   if (action === 'pull') return pull(profile, directory, source, projection)
 
-  const plan = createPlan(profile, before, source)
-  save(directory, 'plan.json', plan)
-  const summary = { fileKey: before.fileKey, fileName: before.fileName,
-    variables: plan.variables.length, styles: plan.styles.length, cssOnly: plan.skipped }
+  let plan
+  let pushError
+  try { plan = createPlan(profile, before, source) }
+  catch (error) {
+    if (action !== 'sync' || side === 'code') throw error
+    pushError = error.message
+  }
+  if (plan) save(directory, 'plan.json', plan)
+  else save(directory, 'plan-error.json', { error: pushError })
+  const { codeOnly, ...counts } = plan
+    ? { variables: plan.variables.length, styles: plan.styles.length, cssOnly: plan.skipped, codeOnly: codeOnlyItems(plan) }
+    : inspectResources(profile, before, source)
+  const summary = { fileKey: before.fileKey, fileName: before.fileName, ...counts }
   if (action === 'plan') return summary
   if (action === 'sync') {
     const incoming = tokenChanges(source, projection.docs)
-    const codeOnly = [
-      ...plan.variables.filter(v => !v.id).map(v => v.collection + '/' + v.name),
-      ...plan.styles.filter(v => !v.id).map(v => v.kind + '/' + v.name),
-    ]
     const report = { ...summary, preference: side, incoming, codeOnly }
-    let mismatch, staleOutput
-    try { verifyReadback(profile, before, source) }
-    catch (error) { mismatch = error.message }
+    let mismatch = pushError
+    let staleOutput
+    if (!mismatch) {
+      try { verifyReadback(profile, before, source) }
+      catch (error) { mismatch = error.message }
+    }
     try { build(profile, true) }
     catch (error) { staleOutput = error.message }
     const incomingChanges = Boolean(incoming.added.length || incoming.updated.length)
@@ -100,7 +116,7 @@ async function perform(action, profile, bridge, directory, side) {
   const result = await bridge.apply(plan, before)
   save(directory, 'result.json', result)
   const after = await bridge.snapshot()
-  save(directory, 'after.json', after)
+  save(directory, 'after.json', recordedSnapshot(after))
   verifyReadback(profile, after, source, plan)
   return { ...summary, result, ...(action === 'sync' ? {status: summary.figmaOnly.length ? 'figma-only' : 'applied'} : {}) }
 }
@@ -108,6 +124,10 @@ async function perform(action, profile, bridge, directory, side) {
 export async function syncProject(action, profile, bridge, override) {
   if (!['plan', 'pull', 'push', 'sync'].includes(action)) throw Error('Unknown sync action: ' + action)
   if (!bridge.status.connected) throw Error(bridge.status.reason || 'Desktop Bridge is disconnected')
+  return withRecord(action, profile, directory => perform(action, profile, bridge, directory, preference(override, profile.preference)))
+}
+
+async function withRecord(action, profile, operation) {
   const path = projectPath(profile, profile.snapshots)
   mkdirSync(path, { recursive: true, mode: 0o700 })
   const lock = join(path, '.active')
@@ -125,11 +145,42 @@ export async function syncProject(action, profile, bridge, override) {
     directory = mkdtempSync(join(path, action + '-'))
     const record = relative(profile.projectRoot, directory)
     console.error('Sync record: ' + directory)
-    return { record, ...await perform(action, profile, bridge, directory, preference(override, profile.preference)) }
+    return { record, ...await operation(directory) }
   } catch (error) {
     if (directory) save(directory, 'failure.json', { action, error: error.message })
     throw error
   } finally {
     if (editing) unlinkSync(lock)
   }
+}
+
+export async function replaySnapshot(action, profile, record, expectedKey) {
+  const snapshot = decodeSnapshot(record, expectedKey)
+  const source = readCanonical(profile)
+  compileTokens(profile, source)
+  const projection = fromSnapshot(profile, snapshot, source)
+  const compiled = compileTokens(profile, projection.docs)
+  const file = { fileKey: snapshot.fileKey, fileName: snapshot.fileName }
+  if (action === 'import') {
+    return withRecord('replay-import', profile, directory => {
+      save(directory, 'before.json', recordedSnapshot(snapshot))
+      save(directory, 'before.dtcg.json', projection.docs)
+      return { ...file, ...pull(profile, directory, source, projection, compiled) }
+    })
+  }
+  if (action !== 'check' && action !== 'diff') throw Error('Unknown replay action: ' + action)
+  const changes = tokenChanges(source, projection.docs)
+  const { codeOnly } = inspectResources(profile, snapshot, source)
+  const staleOutputs = []
+  if (action === 'check') {
+    for (const [kind, path] of Object.entries(profile.outputs)) {
+      try {
+        if (readFileSync(projectPath(profile, path), 'utf8') === compiled[kind]) continue
+      } catch (error) { if (error.code !== 'ENOENT') throw error }
+      staleOutputs.push(path)
+    }
+  }
+  const drift = changes.added.length || changes.updated.length || codeOnly.length || staleOutputs.length
+  return { ...file, ...changes, codeOnly, skippedStyles: projection.skippedStyles.sort(),
+    ...(action === 'check' && { staleOutputs }), status: drift ? 'drift' : 'equal' }
 }
