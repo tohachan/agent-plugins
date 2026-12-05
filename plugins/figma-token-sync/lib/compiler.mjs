@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { externalReference } from './library-variables.mjs'
 import { cssColor } from './color.mjs'
 import { validateStyleBinding, validateTextMetrics } from './style-bindings.mjs'
 import { canonicalNames, projectPath } from './profile.mjs'
@@ -102,12 +103,13 @@ function render(type, value, component) {
   }
 }
 
-function tokenGroups(documents) {
+function tokenGroups(documents, settings) {
   const groups = new Map()
   for (const [role, doc] of Object.entries(documents)) {
     const tokens = new Map()
     const expected = { 'colors-light': 'color', 'colors-dark': 'color', typography: 'typography', effects: 'shadow' }[role]
     collect(doc, '', tokens, undefined, expected)
+    for (const [path, token] of tokens) externalReference(token, settings, path)
     groups.set(role, tokens)
   }
   return groups
@@ -253,7 +255,7 @@ function compileTheme(profile, groups, theme) {
 }
 
 export function compileTokens(profile, documents) {
-  const groups = tokenGroups(documents)
+  const groups = tokenGroups(documents, profile.figma)
   const light = compileTheme(profile, groups, 'light')
   const dark = compileTheme(profile, groups, 'dark')
   const rule = (selector, scheme, entries) => selector + ' {\n  color-scheme: ' + scheme + ';\n' +

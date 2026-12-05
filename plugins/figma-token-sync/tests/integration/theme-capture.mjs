@@ -18,6 +18,10 @@ try {
     <style>
       button { display: inline-flex; align-items: center; justify-content: center; border: 0; gap: 4px;
         padding: 4px 8px; font: 16px/20px "${font.family}"; color: black; background: #eeeeee; }
+      .column button { flex-direction:column; align-items:flex-end; justify-content:flex-start;
+        padding: 2px 4px 6px 8px; gap: 7px; border: 1px solid #123456; box-shadow: 1px 2px 3px 0px rgb(0 0 0 / 0.25); }
+      html.column button:focus-visible { outline: 2px solid #abcdef; outline-offset: 3px; }
+      html.column button:active { border-width: 3px; }
       html.dark button { background: #333333; color: white; }
     </style>
     <div id="storybook-root"><button>Save</button></div>
@@ -26,9 +30,10 @@ try {
       const globalName = query.get('id') === 'sample--custom' ? 'colorScheme' : 'theme'
       const dark = query.get('globals') === globalName + ':dark'
       document.documentElement.className = dark ? 'dark' : 'light'
+      if (query.get('id') === 'sample--column') document.documentElement.classList.add('column')
     </script>`)
   await writeFile(join(directory, 'index.json'), JSON.stringify({ entries: {
-    'sample--default': { type: 'story' }, 'sample--custom': { type: 'story' },
+    'sample--column': { type: 'story' }, 'sample--default': { type: 'story' }, 'sample--custom': { type: 'story' },
   } }))
   for (const [storyId, globals] of [['sample--default', {}], ['sample--custom', { themeGlobal: 'colorScheme' }]]) {
     const profile = {
@@ -43,4 +48,22 @@ try {
     assert.deepEqual(models.map(({ theme, fill }) => [theme, fill]), [['light', '#eeeeee'], ['dark', '#333333']])
     console.log(storyId + ' captured both rendered theme fills')
   }
+  const profile = {
+    version: 1, namespace: 'sample', storybookDir: 'storybook-static',
+    components: [{ key:'column',name:'Column',storyId:'sample--column',selector:'button',cssSelector:'button',font,
+      variants: {themes:[{value:'light',selector:'.light'},{value:'dark',selector:'.dark'}],
+        states:[{value:'default',selector:':not(:active):not(:focus-visible)'},{value:'focus-visible',selector:':focus-visible'},
+          {value:'active',selector:':active'}]} }],
+  }
+  await writeFile(join(project,'figma-components.json'),JSON.stringify(profile))
+  const captures = await captureComponents(project,loadComponentProfile(project))
+  assert.equal(captures.length,6)
+  for (const c of captures) {
+    assert.deepEqual([c.layoutMode,c.primaryAlign,c.counterAlign,c.gap,c.padRight,c.padBottom],['VERTICAL','MIN','MAX',7,4,6])
+    assert.equal(c.border.width, c.interaction === 'active' ? 3 : 1)
+    assert.equal(c.outline?.offset ?? 0, c.interaction === 'focus-visible' ? 3 : 0)
+    assert.equal(c.shadow.blur,3); assert.ok(Math.abs(c.shadow.opacity - 0.25) < 1 / 255)
+    assert.equal(c.fill,c.theme === 'dark' ? '#333333' : '#eeeeee')
+  }
+  console.log('column capture verified real keyboard focus and held pointer in both themes')
 } finally { await rm(project, { recursive: true, force: true }) }

@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { loadComponentProfile } from '../lib/component-profile.mjs'
+import { expandVariants } from '../lib/component-variants.mjs'
 import { syncComponents } from '../lib/component-workflow.mjs'
 
 const cli = fileURLToPath(new URL('../scripts/components.mjs', import.meta.url))
@@ -20,6 +21,11 @@ test('validates namespace, unique identity, bindings and safe consumer-owned pat
     return loadComponentProfile(dir, 'test.json')
   }
   assert.equal(read(config).components[0].name, 'Button')
+  const configured = {...model, cssSelector: '.button', libraryModes: {'published-key': 'Day'}, variants: {
+    themes: [{value: 'light', selector: '.light'}, {value: 'dark', selector: '.dark', libraryModes: {'published-key': 'Night'}}],
+  }}
+  assert.deepEqual(expandVariants(read({...config, components: [configured]}).components[0]).map(m => m.libraryModes),
+    [{'published-key': 'Day'}, {'published-key': 'Night'}])
   assert.throws(() => read({ ...config, namespace: '' }), /namespace/)
   assert.throws(() => read({ ...config, components: [model, model] }), /Duplicate component/)
   assert.throws(() => read({ ...config, components: [{ ...model, bindings: { fill: ['name'] } }] }), /missing entries/)

@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { build, compileTokens, readCanonical, sortedStringify } from './compiler.mjs'
 import { canonicalNames, projectPath } from './profile.mjs'
 import { writeProjectFiles } from './files.mjs'
-import { createPlan, fromSnapshot, inspectResources, refreshStyleFallbacks, tokenChanges, verifyReadback } from './exchange.mjs'
+import { createPlan, fromSnapshot, inspectResources, planWithLibraryStyles, refreshStyleFallbacks, tokenChanges, verifyReadback } from './exchange.mjs'
 
 function save(directory, name, value) {
   writeFileSync(join(directory, name), sortedStringify(value), { flag: 'wx', mode: 0o600 })
@@ -113,20 +113,34 @@ async function perform(action, profile, bridge, directory, side) {
   const latest = await bridge.snapshot()
   checkSource(profile, source)
   if (!isDeepStrictEqual(latest, before)) throw Error('The Figma snapshot changed during planning. Run plan again.')
+  let plannedDocs = source
+  if (plan.styles.length && plan.variables.some(v => v.value?.external)) {
+    const rows = await bridge.libraryStyleInputs(plan, before)
+    const prepared = planWithLibraryStyles(profile, before, source, rows)
+    plannedDocs = prepared.docs
+    plan = prepared.plan
+    compileTokens(profile, plannedDocs)
+    save(directory, 'style-input-plan.json', plan)
+    checkSource(profile, source)
+  }
   const result = await bridge.apply(plan, before)
   save(directory, 'result.json', result)
   const after = await bridge.snapshot()
   save(directory, 'after.json', recordedSnapshot(after))
-  verifyReadback(profile, after, source, plan)
-  const refreshed = refreshStyleFallbacks(profile, source)
-  const changed = ['typography', 'effects'].filter(role => !isDeepStrictEqual(refreshed[role], source[role]))
+  verifyReadback(profile, after, plannedDocs, plan)
+  const refreshed = refreshStyleFallbacks(profile, source, after)
+  if (plannedDocs !== source) verifyReadback(profile, after, refreshed, plan)
+  const changed = canonicalNames.filter(role => !isDeepStrictEqual(refreshed[role], source[role]))
   if (changed.length) {
     const compiled = compileTokens(profile, refreshed)
     const entries = changed.map(role => [profile.files[role], sortedStringify(refreshed[role])])
     for (const [type, path] of Object.entries(profile.outputs)) entries.push([path, compiled[type]])
     checkSource(profile, source)
     writeProjectFiles(profile, entries)
-    summary.refreshedStyleFallbacks = changed
+    const styles = changed.filter(role => role === 'typography' || role === 'effects')
+    if (styles.length) summary.refreshedStyleFallbacks = styles
+    const aliases = changed.filter(role => !styles.includes(role))
+    if (aliases.length) summary.refreshedLibraryFallbacks = aliases
   }
   return { ...summary, result, ...(action === 'sync' ? {status: summary.figmaOnly.length ? 'figma-only' : 'applied'} : {}) }
 }

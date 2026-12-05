@@ -10,6 +10,7 @@ Place `figma-token-sync.json` at the project root, or pass its project-relative 
 | `figma.collections` | Exact local collection names for the three variable roles. By default each has a distinct, single-mode collection. |
 | `figma.stylePrefixes` | Name prefixes identifying owned local text/effect styles of each kind. An empty list gives the project no prefix matches for that kind. |
 | `figma.modes` | Optional names of the two existing modes in a shared color collection. See [theme collection mapping](theme-modes.md). |
+| `figma.libraryModes` | Optional mapping from published collection key and local role to library mode name. See [published variable keys and fallbacks](../docs/external-variables.md). |
 | `figma.rootPixels` | Positive px-per-rem conversion in the Figma adapter. CSS keeps the source units. |
 | `figma.fontFallbacks` | Preferred Figma faces for generic CSS family names. |
 | `figma.scopeRules` | Ordered rules for a variable's type and optional name regular expression. The first match supplies its picker scopes. |
@@ -50,3 +51,5 @@ A bound font size or pixel line height accepts a dimension or a number measured 
 When a style binds its font size, an unbound line height in pixels and an unbound tracking value in percent retain their native units in the same extension. For example, `"textMetrics": { "lineHeight": { "unit": "PIXELS", "value": 24 }, "letterSpacing": { "unit": "PERCENT", "value": 10 } }` compiles to a 24px line height and 0.1em tracking. A font-size change from 20px to 30px therefore changes the effective tracking from 2px to 3px and keeps the line height at 24px. Edit these native values in `textMetrics` when publishing code-side changes.
 
 After editing the bindings, run `build`, inspect `plan --file-key KEY`, then `push --file-key KEY` and check the read-back. For shadow layers, review the layer indices after reordering the composite. Keep field bindings on explicit composite fields. A pull materializes any composite alias that needs its own field bindings.
+
+For component text layers, declare `bindings.lineHeight` on the control. For code import, map each selectable token in the component profile’s `appearance.dimensionVariables`. See [component geometry, states and bindings](../docs/component-sync.md).

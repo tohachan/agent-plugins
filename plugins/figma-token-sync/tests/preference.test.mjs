@@ -144,3 +144,17 @@ test('changing opacity on the same bound fill retains its CSS custom property, i
   assert.deepEqual(applyBindingOverrides(colorModel,rebound.state)[0].bindings.fill,['night','accent'])
   assert.match(renderAppearance(colorModel,rebound.state),/var\(--accent\)/)
 })
+
+test('imports a changed border, shadow, focus ring, column alignment and line-height binding as typed CSS',()=>{
+  const row=edited().components[0]
+  const changes={border:{width:2,color:'#123456',opacity:1},shadow:{x:0,y:2,blur:4,spread:1,color:'#abcdef',opacity:0.25},
+    outline:{width:3,offset:2,color:'#345678',opacity:1},layoutMode:'VERTICAL',counterAxisAlignItems:'MAX',itemSpacing:9,lineHeight:22}
+  row.differences=[...Object.keys(changes),'lineHeight.binding']
+  row.details=[...Object.entries(changes).map(([field,figma])=>({field,figma})),{field:'lineHeight.binding',figma:'new',figmaBinding:['Scale','leading']}]
+  const {state,unresolved}=importAppearance({components:[row]},models,{},{},{Scale:{leading:'--leading'}})
+  assert.deepEqual(unresolved,[])
+  const css=renderAppearance(models,state)
+  for(const declaration of ['border: 2px solid #123456','box-shadow: 0px 2px 4px 1px rgb(from #abcdef r g b / 0.25)',
+    'outline: 3px solid #345678','outline-offset: 2px','flex-direction: column','align-items: flex-end',
+    'line-height: var(--leading)','row-gap: 9px']) assert.ok(css.includes(declaration),css)
+})

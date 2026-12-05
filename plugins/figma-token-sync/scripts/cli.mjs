@@ -9,19 +9,21 @@ import { replaySnapshot, syncProject } from '../lib/workflow.mjs'
 
 const usage = [
   'node scripts/cli.mjs <build|check|status|plan|pull|push|sync> --project DIR [--profile relative.json] [--file-key KEY] [--prefer figma|code|decision]',
+  'node scripts/cli.mjs libraries --project DIR [--file-key KEY] [--collection-key PUBLISHED_KEY]',
   'node scripts/cli.mjs init --project DIR [--profile relative.json] [--bridge-entry PATH]',
   'node scripts/cli.mjs replay <diff|check|import> --snapshot FILE --project DIR [--profile relative.json] [--file-key KEY]',
 ].join('\n')
-const commands = ['init', 'replay', 'build', 'check', 'status', 'plan', 'pull', 'push', 'sync']
+const commands = ['init', 'replay', 'libraries', 'build', 'check', 'status', 'plan', 'pull', 'push', 'sync']
 
 function options(args) {
   const { values, positionals } = parseArgs({
     args, allowPositionals: true,
     options: { project: { type: 'string' }, profile: { type: 'string' }, 'file-key': { type: 'string' }, prefer: { type: 'string' },
-      snapshot: { type: 'string' }, 'bridge-entry': { type: 'string' } },
+      snapshot: { type: 'string' }, 'collection-key': { type: 'string' }, 'bridge-entry': { type: 'string' } },
   })
   const [action, replayAction] = positionals
   if (action === 'replay' && (!values.snapshot || !['diff', 'check', 'import'].includes(replayAction))) throw Error(usage)
+  if (action !== 'libraries' && values['collection-key']) throw Error('--collection-key applies to libraries')
   if (action !== 'replay' && values.snapshot) throw Error('--snapshot applies to replay')
   if (action !== 'init' && values['bridge-entry']) throw Error('--bridge-entry applies to init')
   if (positionals.length !== (action === 'replay' ? 2 : 1) || !commands.includes(action) || !values.project?.trim()) throw Error(usage)
@@ -51,6 +53,7 @@ async function main() {
     result = { action: opts.action, outputs: profile.outputs }
   } else {
     result = await withBridge(profile, async bridge => {
+      if (opts.action === 'libraries') return bridge.libraries(opts['collection-key'])
       if (opts.action === 'status') return bridge.status
       return syncProject(opts.action, profile, bridge, opts.prefer)
     }, opts['file-key'])

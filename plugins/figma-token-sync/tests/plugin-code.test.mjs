@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { withLocalStyles } from './fixtures/local-styles.mjs'
 import { test } from 'node:test'
 import { runInNewContext } from 'node:vm'
 import { fileURLToPath } from 'node:url'
@@ -202,49 +203,8 @@ test('creating an aliased variable in two existing modes allocates a single phys
   assert.equal(collections.length, 1)
 })
 
-function styleFixture() {
-  const state = fixture()
-  const { figma } = state
-  const texts = [], shadows = []
-  const fontName = { family: 'Inter', style: 'Regular' }
-  figma.getLocalTextStylesAsync = async () => texts
-  figma.getLocalEffectStylesAsync = async () => shadows
-  figma.listAvailableFontsAsync = async () => [{ fontName }]
-  figma.loadFontAsync = async () => {}
-  figma.createTextStyle = () => {
-    const style = {
-      id: 'style-' + texts.length, fontName, fontSize: 12, lineHeight: { unit: 'AUTO' }, boundVariables: {},
-      setBoundVariable(field, variable) {
-        if (variable) {
-          assert.equal(variable.resolvedType, 'FLOAT')
-          this.boundVariables[field] = figma.variables.createVariableAlias(variable)
-        } else delete this.boundVariables[field]
-      },
-      remove: () => texts.splice(texts.indexOf(style), 1),
-    }
-    texts.push(style)
-    return style
-  }
-  figma.createEffectStyle = () => {
-    const style = {
-      id: 'effect-' + shadows.length, effects: [],
-      get boundVariables() { return { effects: this.effects.flatMap(e => e.boundVariables?.color ?? []) } },
-      remove: () => shadows.splice(shadows.indexOf(style), 1),
-    }
-    shadows.push(style)
-    return style
-  }
-  figma.variables.setBoundVariableForEffect = (effect, field, variable) => {
-    assert.equal(variable.resolvedType, 'COLOR')
-    assert.equal(field, 'color')
-    if (effect.type === 'INNER_SHADOW') assert.equal('showShadowBehindNode' in effect, false)
-    return { ...effect, boundVariables: { color: figma.variables.createVariableAlias(variable) } }
-  }
-  return { ...state, texts, shadows }
-}
-
 test('serialized batch creates and rebinds text and individual shadow fields, and restores their bindings after a failure', async () => {
-  const { run, texts, shadows, figma, variables } = styleFixture()
+  const { run, texts, shadows, figma, variables } = withLocalStyles(fixture())
   const leading = { ...base, name: 'leading', value: 24 }, size = { ...base, name: 'size', value: 16 }
   const ink = { ...base, collection: 'theme-dark', name: 'ink', resolvedType: 'COLOR', value: { r: 0.5, g: 0.25, b: 0, a: 1 }}
   const equalInk = { ...ink, collection: 'theme-light' }

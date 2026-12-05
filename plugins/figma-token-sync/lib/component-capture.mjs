@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { readFile, realpath } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { isAbsolute, join, relative, resolve } from 'node:path'
@@ -33,25 +34,45 @@ function measure(element) {
     if (a !== 255) unsupported('translucent paint ' + value)
     return '#' + [r, g, b].map(n => n.toString(16).padStart(2, '0')).join('')
   }
-  // Chromium resolves relative color expressions to a single sRGB color and an alpha.
-  const probe = document.createElement('span')
-  probe.style.color = 'color(from ' + css.backgroundColor + ' srgb r g b / alpha)'
-  element.append(probe)
-  const resolved = getComputedStyle(probe).color
-  probe.remove()
-  const alpha = resolved.match(/\/\s*([0-9.]+)\s*\)$/)
-  const fillOpacity = alpha ? Number(alpha[1]) : 1
+  // Resolve CSS colors in Chromium, including OKLCH, variables and translucent colors.
+  function solid(value) {
+    const probe = document.createElement('span')
+    probe.style.color = 'color(from ' + value + ' srgb r g b / alpha)'
+    element.append(probe)
+    const resolved = getComputedStyle(probe).color
+    probe.remove()
+    const alpha = resolved.match(/\/\s*([0-9.]+)\s*\)$/)
+    return { color: color(value, true), opacity: alpha ? Number(alpha[1]) : 1 }
+  }
+  const fill = solid(css.backgroundColor)
   const rect = element.getBoundingClientRect()
-  if (!['flex', 'inline-flex'].includes(css.display) || css.flexDirection !== 'row' ||
-      css.alignItems !== 'center' || css.justifyContent !== 'center' || css.direction !== 'ltr') {
-    unsupported('expected a horizontally centered row')
+  const align = { center: 'CENTER', start: 'MIN', end: 'MAX', 'flex-start': 'MIN', 'flex-end': 'MAX', 'flow-start': 'MIN', 'flow-end': 'MAX' }
+  if (!['flex', 'inline-flex'].includes(css.display) || !['row', 'column'].includes(css.flexDirection) ||
+      !align[css.alignItems] || !align[css.justifyContent] || css.direction !== 'ltr' ||
+      css.flexWrap !== 'nowrap' || css.writingMode !== 'horizontal-tb') unsupported('flex direction, wrapping or alignment')
+  const layoutMode = css.flexDirection === 'column' ? 'VERTICAL' : 'HORIZONTAL'
+  if (css.backgroundImage !== 'none' || css.transform !== 'none' || css.filter !== 'none') unsupported('background images, transforms or filters')
+  const sides = ['Top', 'Right', 'Bottom', 'Left']
+  const borders = sides.map(side => [pixels(css['border' + side + 'Width']), css['border' + side + 'Style'], css['border' + side + 'Color']])
+  const [borderWidth, borderStyle, borderColor] = borders[0]
+  let border = null
+  if (borders.some(([width]) => width > 0)) {
+    if (borderStyle !== 'solid' || borders.some(b => b.some((v, i) => v !== borders[0][i]))) unsupported('expected one uniform solid border')
+    border = { width: borderWidth, ...solid(borderColor) }
   }
-  if (css.backgroundImage !== 'none' || css.boxShadow !== 'none' ||
-      css.transform !== 'none' || css.filter !== 'none' ||
-      ['Top', 'Bottom', 'Right', 'Left'].some(side => pixels(css['border' + side + 'Width']) > 0)) {
-    unsupported('decorations, transforms or borders')
+  let outline = null
+  if (css.outlineStyle !== 'none' && pixels(css.outlineWidth) > 0) {
+    if (css.outlineStyle !== 'solid' || pixels(css.outlineOffset) < 0) unsupported('expected a solid outline with a nonnegative offset')
+    outline = { width: pixels(css.outlineWidth), offset: pixels(css.outlineOffset), ...solid(css.outlineColor) }
   }
-  if (css.paddingLeft !== css.paddingRight || css.paddingTop !== css.paddingBottom) unsupported('asymmetric padding')
+  let shadow = null
+  if (css.boxShadow !== 'none') {
+    // Computed box-shadow starts with its color (which may itself contain commas).
+    const match = css.boxShadow.match(/^(.+) (-?[\d.]+px) (-?[\d.]+px) ([\d.]+px) (-?[\d.]+px)$/)
+    if (!match || !CSS.supports('color', match[1])) unsupported('expected one outer box-shadow')
+    if (pixels(match[5]) !== 0 && (outline || fill.opacity === 0)) unsupported('shadow spread requires a visible fill and a clipped master without an outside outline')
+    shadow = { x: pixels(match[2]), y: pixels(match[3]), blur: pixels(match[4]), spread: pixels(match[5]), ...solid(match[1]) }
+  }
   const radius = css.borderTopLeftRadius
   if ([css.borderBottomLeftRadius, css.borderTopRightRadius, css.borderBottomRightRadius].some(r => r !== radius)) {
     unsupported('unequal corners')
@@ -60,6 +81,13 @@ function measure(element) {
     (n.nodeType === Node.TEXT_NODE && n.textContent.trim()))
   const labels = children.filter(n => n.nodeType === Node.TEXT_NODE)
   if (labels.length !== 1 || children.length > 2) unsupported('expected one direct text label with at most one SVG')
+  const labelRange = document.createRange()
+  labelRange.selectNodeContents(labels[0])
+  if (labelRange.getClientRects().length !== 1) unsupported('expected one unwrapped label')
+  for (const pseudo of ['::before', '::after']) {
+    const decoration = getComputedStyle(element, pseudo)
+    if (!['none', 'normal'].includes(decoration.content) && decoration.display !== 'none') unsupported('generated child ' + pseudo)
+  }
   const label = labels[0].textContent.trim().replace(/\s+/g, ' ')
   if (css.textTransform !== 'none' || !['normal', '0px'].includes(css.letterSpacing)) unsupported('styled label spacing or case')
   const ink = color(css.color)
@@ -70,6 +98,8 @@ function measure(element) {
     const iconStyle = getComputedStyle(graphic)
     if (iconStyle.transform !== 'none' || iconStyle.opacity !== '1' || iconStyle.filter !== 'none' ||
         iconStyle.clipPath !== 'none' || iconStyle.maskImage !== 'none') unsupported('SVG root effects or transforms')
+    if (sides.some(side => pixels(iconStyle['margin' + side]) !== 0) || !['auto', css.alignItems].includes(iconStyle.alignSelf) ||
+        iconStyle.order !== '0' || iconStyle.position !== 'static' || iconStyle.flexGrow !== '0') unsupported('SVG margins, growth, positioning or alignment')
     const box = graphic.getBoundingClientRect()
     if (!(box.width > 0 && box.height > 0)) unsupported('invisible icon')
     const ns = 'http://www.w3.org/2000/svg'
@@ -112,18 +142,23 @@ function measure(element) {
   }
   return {
     label, width: rect.width, height: rect.height, fontSize: pixels(css.fontSize), lineHeight: pixels(css.lineHeight),
-    padX: pixels(css.paddingLeft), padY: pixels(css.paddingTop), gap: pixels(css.columnGap), radius: pixels(radius),
-    fill: color(css.backgroundColor, true), fillOpacity, opacity: Number(css.opacity), ink, icon,
+    layoutMode, primaryAlign: align[css.justifyContent], counterAlign: align[css.alignItems],
+    padX: pixels(css.paddingLeft), padY: pixels(css.paddingTop),
+    padRight: pixels(css.paddingRight), padBottom: pixels(css.paddingBottom),
+    gap: pixels((layoutMode === 'VERTICAL' ? css.rowGap : css.columnGap).replace(/^normal$/, '0px')), radius: pixels(radius),
+    border, outline, shadow, fill: fill.color, fillOpacity: fill.opacity, opacity: Number(css.opacity), ink, icon,
   }
 }
 
 export function withOptionalIcon(base, alternate) {
   if (base.icon || !alternate.icon) throw Error('An optional icon needs an icon-free base story and an icon in the alternate story')
-  for (const field of Object.keys(base).filter(key => !['width', 'icon'].includes(key))) {
-    if (base[field] !== alternate[field]) throw Error('Optional icon story changes ' + field)
+  const vertical = base.layoutMode === 'VERTICAL'
+  const axis = vertical ? 'height' : 'width'
+  for (const field of Object.keys(base).filter(key => ![axis, 'icon'].includes(key))) {
+    if (!isDeepStrictEqual(base[field], alternate[field])) throw Error('Optional icon story changes ' + field)
   }
-  if (Math.abs(alternate.width - base.width - alternate.icon.width - base.gap) > 0.1) {
-    throw Error('Optional icon story width must grow by the icon width and gap')
+  if (Math.abs(alternate[axis] - base[axis] - alternate.icon[axis] - base.gap) > 0.1) {
+    throw Error('Optional icon story ' + axis + ' must grow by the icon extent and gap')
   }
   return { ...base, icon: { ...alternate.icon, optional: true } }
 }
@@ -187,6 +222,25 @@ export async function captureComponents(projectRoot, profile) {
           await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
         })
         if (entry.interaction === 'hover') await target.hover()
+        if (entry.interaction === 'active') {
+          await target.hover()
+          await page.mouse.down()
+          if (!await target.evaluate(el => el.matches(':active'))) throw Error('Target did not enter :active')
+        }
+        if (entry.interaction === 'focus-visible') {
+          const visited = new Set()
+          let focused = false
+          // Actual sequential keyboard navigation also respects disabled, inert and tabindex.
+          const limit = await page.locator('*').count() + 1
+          for (let i = 0; i < limit; i++) {
+            await page.keyboard.press('Tab')
+            if (await target.evaluate(el => el === document.activeElement && el.matches(':focus-visible'))) { focused = true; break }
+            const index = await page.evaluate(() => [...document.querySelectorAll('*')].indexOf(document.activeElement))
+            if (visited.has(index)) break
+            visited.add(index)
+          }
+          if (!focused) throw Error('Target is not keyboard reachable in :focus-visible')
+        }
         if (entry.cssSelector) {
           await target.evaluate((element, selector) => {
             if (!element.matches(selector)) throw Error('Rendered story does not match the application selector ' + selector)

@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
+import { externalReference, libraryFallback } from './library-variables.mjs'
 import { px, rgba, sameVariableValue } from './color.mjs'
 import { normalizeFontWeight } from './compiler.mjs'
 import { physicalStyleBindings, validateNativeLineHeight, validateStyleBinding, validateTextMetrics } from './style-bindings.mjs'
@@ -247,13 +248,52 @@ function refreshStyleValue(token, index, settings) {
 
 // Refresh only standard DTCG fallbacks after publishing the source. No unrelated incoming
 // Figma change becomes part of a code-preferred write.
-export function refreshStyleFallbacks(profile, source) {
+export function refreshStyleFallbacks(profile, source, snapshot) {
   const docs = structuredClone(source)
+  if (snapshot?.externalVariables?.length) {
+    const settings = profile.figma
+    const rows = new Map(snapshot.externalVariables.map(row => [row.id, row]))
+    const published = new Map(snapshot.externalVariables.filter(r => !r.error).map(r => [names(r.collectionKey, r.key), r]))
+    const index = mappedCatalog(docs, settings)
+    for (const role of ['primitives', 'colors-light', 'colors-dark']) {
+      const explicit = new Map(entries(docs[role]))
+      for (const [path, token] of index.all.get(role)) {
+        const ref = externalReference(token, settings, path)
+        if (!ref) continue
+        const external = published.get(names(ref.collectionKey, ref.key))
+        if (!external) throw Error('Missing published library fallback for ' + path)
+        const value = libraryFallback(rows, external, settings, role)
+        if (!explicit.has(path) && sameVariableValue(value, libraryFallback(rows, external, settings, 'colors-light'))) continue
+        const name = sourceName(path, token, settings)
+        const target = location(docs[role], name, index.all.get(role), settings).token
+        if (!explicit.has(path)) Object.assign(target, structuredClone(token))
+        target.$value = importValue(token.$type, value, token.$value, settings)
+      }
+    }
+  }
   const index = mappedCatalog(docs, profile.figma)
   for (const section of Object.keys(styleKinds)) {
     for (const token of index.all.get(section).values()) refreshStyleValue(token, index, profile.figma)
   }
   return docs
+}
+
+// Guard materialized style fields against published values changing between the host
+// projection and the final write batch. The bridge checks these before any local mutation.
+export function planWithLibraryStyles(profile, snapshot, source, rows) {
+  const docs = refreshStyleFallbacks(profile, source, { externalVariables: rows })
+  const plan = createPlan(profile, snapshot, docs)
+  const byId = new Map(rows.map(r => [r.id, r]))
+  const byKey = new Map(rows.filter(r => !r.error).map(r => [names(r.collectionKey, r.key), r]))
+  for (const variable of plan.variables) {
+    const ref = variable.value?.external
+    if (!ref) continue
+    const row = byKey.get(names(ref.collectionKey, ref.key))
+    if (!row) throw Error('Cannot prepare library input for ' + ref.key)
+    variable.libraryInputId = row.id
+    variable.expectedLibraryValue = libraryFallback(byId, row, profile.figma, variable.libraryRole)
+  }
+  return { docs, plan }
 }
 
 function mappedCatalog(docs, settings) {
@@ -333,7 +373,9 @@ export function createPlan({ figma: settings }, snapshot, docs) {
       if (!resolvedType || previous && previous.resolvedType !== resolvedType) throw new Error('Type conflict at ' + path)
       const ref = matchRef(token.$value)
       let value
-      if (ref) {
+      const external = externalReference(token, settings, path)
+      if (external) value = { external }
+      else if (ref) {
         const target = index.locate(section, ref)
         if (skipCSS(target.token, settings)) throw new Error('Figma alias targets a CSS expression: ' + ref)
         value = { alias: { collection: settings.collections[target.group], name: sourceName(ref, target.token, settings),
@@ -342,7 +384,7 @@ export function createPlan({ figma: settings }, snapshot, docs) {
       variables.push({ name, collection: settings.collections[section], description: token.$description ?? '',
         collectionId: byRole.get(section)?.collection.id,
         ...(settings.modes?.[section] && { modeId: byRole.get(section).modeId, modeName: settings.modes[section] }), id: previous?.id, resolvedType,
-        scopes: scopes(name, type, settings), value })
+        ...(external && { libraryRole: section, canonicalType: type }), scopes: scopes(name, type, settings), value })
     }
   }
   if (settings.modes) {
@@ -358,7 +400,7 @@ export function createPlan({ figma: settings }, snapshot, docs) {
       throw new Error('Shared collection requires matching Figma variable names in both color documents')
     }
   }
-  return { fileKey: snapshot.fileKey, variables, styles, skipped }
+  return { fileKey: snapshot.fileKey, variables, styles, skipped, ...(settings.libraryModes && { libraryModes: settings.libraryModes }) }
 }
 
 // Composite styles can involve conversions such as percent line heights and unit scaling.
@@ -482,6 +524,7 @@ export function fromSnapshot({ figma: settings }, snapshot, source) {
   const docs = structuredClone(source)
   const index = catalog(docs)
   const { rolesByCollection, byId, byRole } = inventory(snapshot, settings)
+  const externalRows = new Map((snapshot.externalVariables ?? []).map(row => [row.id, row]))
   const lightByName = new Map([...index.all.get('colors-light')].map(([path, token]) => [sourceName(path, token, settings), [path, token]]))
   const darkByName = new Set([...index.all.get('colors-dark')].map(([path, token]) => sourceName(path, token, settings)))
   const positions = new Map()
@@ -491,7 +534,12 @@ export function fromSnapshot({ figma: settings }, snapshot, source) {
       const inherited = settings.modes && section === 'colors-dark' && !darkByName.has(v.name) && lightByName.get(v.name)
       if (inherited) {
         // A sparse override inherits the same literal or the same variable alias through CSS.
-        if (sameVariableValue(v.valuesByMode[modeId], v.valuesByMode[byRole.get('colors-light').modeId])) continue
+        const raw = v.valuesByMode[modeId]
+        if (sameVariableValue(raw, v.valuesByMode[byRole.get('colors-light').modeId])) {
+          const external = externalRows.get(raw?.id)
+          if (!external || sameVariableValue(libraryFallback(externalRows, external, settings, section),
+            libraryFallback(externalRows, external, settings, 'colors-light'))) continue
+        }
         table = new Map([inherited])
       }
       const { token, path } = location(docs[section], v.name, table, settings)
@@ -507,7 +555,17 @@ export function fromSnapshot({ figma: settings }, snapshot, source) {
   const incoming = new Set([...positions.values()].map(p => names(p.section, p.path)))
   for (const { v, section, modeId, token, type } of positions.values()) {
     const raw = v.valuesByMode[modeId]
-    if (raw?.type === 'VARIABLE_ALIAS') {
+    const external = raw?.type === 'VARIABLE_ALIAS' && externalRows.get(raw.id)
+    const extension = token.$extensions?.[settings.figmaExtension]
+    if (external) {
+      if (external.error) throw Error(v.name + ': unavailable library variable ' + raw.id + ': ' + external.error)
+      if (external.resolvedType !== v.resolvedType) throw Error('Library variable type mismatch at ' + v.name)
+      const fallback = libraryFallback(externalRows, external, settings, section)
+      token.$value = importValue(type, fallback, matchRef(token.$value) ? undefined : token.$value, settings)
+      token.$extensions ??= {}
+      token.$extensions[settings.figmaExtension] ??= {}
+      token.$extensions[settings.figmaExtension].externalVariable = { key: external.key, collectionKey: external.collectionKey }
+    } else if (raw?.type === 'VARIABLE_ALIAS') {
       const target = referenceSections(section).map(role => positions.get(names(raw.id, role))).find(Boolean)
       const resolvedGroup = target && referenceSections(section).find(group =>
         incoming.has(names(group, target.path)) || index.all.get(group).has(target.path))
@@ -516,6 +574,11 @@ export function fromSnapshot({ figma: settings }, snapshot, source) {
       }
       token.$value = '{' + target.path + '}'
     } else token.$value = importValue(type, raw, matchRef(token.$value) ? undefined : token.$value, settings)
+    if (!external && extension && Object.hasOwn(extension, 'externalVariable')) {
+      delete extension.externalVariable
+      if (!Object.keys(extension).length) delete token.$extensions[settings.figmaExtension]
+      if (!Object.keys(token.$extensions).length) delete token.$extensions
+    }
     token.$description = v.description ?? ''
   }
   const current = catalog(docs)
@@ -616,7 +679,12 @@ export function verifyReadback(profile, snapshot, source, originalPlan) {
     if (!actual) throw new Error('Figma read-back missing variable ' + expected.name)
     const mode = expected.modeId ?? rolesByCollection.get(actual.variableCollectionId)[0].modeId
     let value = expected.value
-    if (value?.alias) {
+    if (value?.external) {
+      const observed = snapshot.externalVariables?.find(row => row.id === actual.valuesByMode[mode]?.id)
+      if (!observed || observed.key !== value.external.key || observed.collectionKey !== value.external.collectionKey ||
+          observed.resolvedType !== expected.resolvedType) throw Error('Library alias identity differs at ' + expected.name)
+      value = { type: 'VARIABLE_ALIAS', id: observed.id }
+    } else if (value?.alias) {
       const target = variables.get(key(value.alias))
       value = { type: 'VARIABLE_ALIAS', id: target.id }
     }

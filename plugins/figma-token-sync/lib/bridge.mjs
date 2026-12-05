@@ -1,7 +1,8 @@
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { snapshotCode, pushCode } from './plugin-code.mjs'
+import { libraryCatalog, libraryRequest } from './library-variables.mjs'
+import { snapshotCode, pushCode, libraryStyleInputsCode } from './plugin-code.mjs'
 import { withStdioServer } from './mcp-stdio.mjs'
 
 export function diagnose(reply, expectedKey) {
@@ -44,6 +45,11 @@ export async function withBridge(profile, callback, expectedKey) {
     }
     return callback({
       status: initial,
+      async lifecycle(request, reviewed) {
+        if (!expectedKey || request.fileKey !== initial.fileKey) throw Error('Lifecycle requires a pinned file')
+        const { lifecycleCode } = await import('./lifecycle-figma.mjs')
+        return execute(lifecycleCode(request, reviewed))
+      },
       async components(action, namespace, models, baseline) {
         if (!['compare', 'push'].includes(action)) throw new Error('Unknown component operation')
         if (action === 'push' && (!expectedKey || baseline == null)) throw new Error('Push requires a pinned file and comparison baseline')
@@ -52,8 +58,15 @@ export async function withBridge(profile, callback, expectedKey) {
         if (report?.fileKey !== initial.fileKey) throw new Error('Component report differs from connected file')
         return report
       },
+      async libraryStyleInputs(plan, baseline) {
+        if (plan.fileKey !== initial.fileKey || baseline.fileKey !== initial.fileKey) throw Error('Library inputs require the same file')
+        return execute(libraryStyleInputsCode(plan, baseline))
+      },
+      async libraries(collectionKey) {
+        return execute(`return (${libraryCatalog})(figma, ${JSON.stringify(collectionKey)}, ${libraryRequest})`)
+      },
       async snapshot() {
-        const result = await execute(snapshotCode())
+        const result = await execute(snapshotCode(Object.values(profile.figma?.collections ?? {})))
         if (result?.fileKey !== initial.fileKey) throw new Error('Snapshot file differs from connected file')
         return result
       },
@@ -61,7 +74,7 @@ export async function withBridge(profile, callback, expectedKey) {
         if (!baseline?.fileKey || baseline.fileKey !== initial.fileKey || plan.fileKey !== initial.fileKey) {
           throw new Error('Batch and snapshot must target the connected file')
         }
-        return execute(pushCode(plan, baseline))
+        return execute(pushCode(plan, baseline, Object.values(profile.figma?.collections ?? {})))
       },
     })
   })

@@ -25,9 +25,9 @@ function fixture() {
       setExplicitVariableModeForCollection(group, modeId) { this.explicitVariableModes[group.id] = modeId },
       setBoundVariable(field, v) {
         if (!v) { delete this.boundVariables[field]; return }
-        this[field] = v.valuesByMode.base
+        this[field] = field === 'lineHeight' ? {unit:'PIXELS', value:v.valuesByMode.base} : v.valuesByMode.base
         const a = {type: 'VARIABLE_ALIAS', id: v.id}
-        this.boundVariables[field] = field === 'fontSize' ? [a] : a
+        this.boundVariables[field] = ['fontSize', 'lineHeight'].includes(field) ? [a] : a
       },
       getRangeBoundVariable(start, end, field) { return this.boundVariables[field]?.[0] || null },
       addComponentProperty(name, type, defaultValue) {
@@ -62,6 +62,7 @@ function fixture() {
       getLocalVariablesAsync: async () => [variable],
       setBoundVariableForPaint(p, field, v) { return {...p, boundVariables: {[field]: {id: v.id}}} },
     },
+    createRectangle: () => node('RECTANGLE', figma.currentPage),
     createText: () => node('TEXT', figma.currentPage), createComponent: () => node('COMPONENT', figma.currentPage),
     combineAsVariants(nodes, parent) {
       const set = node('COMPONENT_SET', parent)
@@ -82,7 +83,7 @@ function fixture() {
   }
   async function run(action, models, baseline, namespace = 'demo') {
     const code = componentCode(action, namespace, models, 'file', baseline)
-    return JSON.parse(JSON.stringify(await runInNewContext('(async () => {' + code + '})()', {figma})))
+    return JSON.parse(JSON.stringify(await runInNewContext('(async () => {' + code + '})()', {figma, setTimeout, clearTimeout})))
   }
   return {figma, page, variable, node, run}
 }
@@ -294,4 +295,125 @@ test('multi-mode color bindings follow local aliases and store the selected mode
   dark.children[0].explicitVariableModes.palette = 'day'
   assert.equal((await run('push', models)).status, 'conflict')
   assert.equal((await run('compare', [{...models[0], modes: {Palette: 'Unknown'}}])).status, 'conflict')
+})
+
+test('line height compares the range alias ID separately from the pixel value and survives a repeat push', async () => {
+  const {run, figma, page, variable} = fixture()
+  const leading = {...variable, id:'leading',name:'leading',valuesByMode:{base:16}}
+  const second = {...leading,id:'same-value',name:'same-value'}
+  figma.variables.getLocalVariablesAsync = async () => [variable,leading,second]
+  const model = {...button,bindings:{...button.bindings,lineHeight:['scale','leading']}}
+  assert.equal((await run('push',[model])).status,'equal')
+  const label=page.children[0].children[0]
+  assert.equal(label.getRangeBoundVariable(0,2,'lineHeight').id,'leading')
+  assert.equal((await run('push',[model])).unchanged,1)
+  label.setBoundVariable('lineHeight',second)
+  let row=(await run('compare',[model])).components[0]
+  assert.deepEqual(row.differences,['lineHeight.binding'])
+  assert.deepEqual(row.details[0].figmaBinding,['scale','same-value'])
+  label.setBoundVariable('lineHeight',null)
+  label.lineHeight={unit:'PIXELS',value:18}
+  row=(await run('compare',[model])).components[0]
+  assert.deepEqual(row.differences,['lineHeight.binding','lineHeight'])
+  assert.equal(row.details[0].figma,null)
+})
+
+test('a decorated vertical master preserves the measured geometry and reports individual appearance edits',async()=>{
+  const {run,page}=fixture()
+  const model={...button,width:96,height:80,layoutMode:'VERTICAL',primaryAlign:'MIN',counterAlign:'MAX',padRight:10,padBottom:12,
+    border:{width:1,color:'#123456',opacity:0.8},outline:{width:2,offset:3,color:'#345678',opacity:1},
+    shadow:{x:1,y:2,blur:6,spread:0,color:'#102030',opacity:0.25}}
+  assert.equal((await run('push',[model])).status,'equal')
+  assert.equal((await run('push',[model])).unchanged,1)
+  const master=page.children[0],ring=master.children.find(n=>n.getPluginData('designSyncRole')==='outline')
+  assert.deepEqual([master.layoutMode,master.primaryAxisSizingMode,master.counterAxisAlignItems,master.paddingRight,master.paddingBottom],
+    ['VERTICAL','FIXED','MAX',10,12])
+  assert.deepEqual([ring.x,ring.width,ring.strokeAlign],[-3,102,'OUTSIDE'])
+  master.strokeWeight=3
+  master.effects=[{...master.effects[0],radius:10}]
+  ring.strokeWeight=4
+  const row=(await run('compare',[model])).components[0]
+  assert.deepEqual(row.differences,['border','shadow','outline'])
+  assert.equal(row.details[1].figma.blur,10)
+  master.effects=[{type:'LAYER_BLUR',radius:5}]
+  assert.equal((await run('push',[model])).status,'conflict')
+  assert.equal(master.effects[0].type,'LAYER_BLUR')
+})
+
+test('removing a focus ring preserves instance overrides until reconciled', async () => {
+  const {run, node, page} = fixture()
+  const decorated = {...button, outline: {width: 2, offset: 2, color: '#00ffff', opacity: 1}}
+  await run('push', [decorated])
+  const ring = page.children[0].children.find(n => n.getPluginData('designSyncRole') === 'outline')
+  const instance = node('INSTANCE', page)
+  instance.overrides = [{id: 'I100;' + ring.id, overriddenFields: ['strokes']}]
+  const blocked = await run('push', [button])
+  assert.match(blocked.components[0].conflicts.join(), /outline.*overridden instance/)
+  assert.ok(!ring.removed)
+  instance.overrides = []
+  assert.equal((await run('push', [button])).updated, 1)
+  assert.ok(ring.removed)
+})
+
+test('component bindings keep the local alias ID while reading only reachable published values in their selected mode', async () => {
+  const {run, page, figma, variable} = fixture()
+  const alias = id => ({type: 'VARIABLE_ALIAS', id})
+  const published = {id: 'remote-leading', key: 'leading-key', remote: true, resolvedType: 'FLOAT',
+    variableCollectionId: 'remote-group', valuesByMode: {day: 16, night: alias('night-leading')}}
+  const night = {...published, id: 'night-leading', key: 'night-key', valuesByMode: {night: 20}}
+  const collection = {id: 'remote-group', key: 'scale-key', remote: true, name: 'Library scale', defaultModeId: 'day',
+    modes: [{modeId: 'day', name: 'Day'}, {modeId: 'night', name: 'Night'}]}
+  const local = {...variable, id: 'local-leading', name: 'leading', valuesByMode: {base: alias(published.id)}}
+  const unrelated = {...local, id: 'unrelated', name: 'unrelated', valuesByMode: {base: alias('inaccessible-unrelated')}}
+  figma.variables.getLocalVariablesAsync = async () => [variable, local, unrelated]
+  const reads = []
+  figma.variables.getVariableByIdAsync = async id => {
+    reads.push(id)
+    return [published, night].find(v => v.id === id)
+  }
+  figma.variables.getVariableCollectionByIdAsync = async id => id === collection.id ? collection : null
+  const model = {...button, bindings: {...button.bindings, lineHeight: ['scale', 'leading']}}
+  assert.equal((await run('compare', [model])).components[0].status, 'missing')
+  assert.deepEqual(reads, [published.id])
+  reads.length = 0
+  const nightModel = {...model, lineHeight: 20, libraryModes: {'scale-key': 'Night'}}
+  const createText = figma.createText
+  figma.createText = () => {
+    const node = createText()
+    const bind = node.setBoundVariable.bind(node)
+    node.setBoundVariable = (field, target) => {
+      bind(field, target)
+      if (field === 'lineHeight' && target?.id === local.id) node.lineHeight.value = 20
+    }
+    return node
+  }
+  assert.equal((await run('push', [nightModel])).status, 'equal')
+  const [master] = page.children
+  assert.equal(master.children[0].getRangeBoundVariable(0, 2, 'lineHeight').id, local.id)
+  assert.equal(master.explicitVariableModes[collection.id], 'night')
+  assert.equal((await run('push', [nightModel])).unchanged, 1)
+  assert.deepEqual([...new Set(reads)], [published.id, night.id])
+  figma.variables.getVariableByIdAsync = async () => null
+  const blocked = await run('push', [nightModel])
+  assert.match(blocked.components[0].conflicts.join(), /lineHeight.*Cannot read published variable remote-leading.*library access/)
+  assert.equal(master.children[0].getRangeBoundVariable(0, 2, 'lineHeight').id, local.id)
+})
+
+test('a local fill backed by a published color stays bound to the local variable', async () => {
+  const {run, figma, page, variable} = fixture()
+  const local = {...variable, id: 'fill', name: 'fill', resolvedType: 'COLOR',
+    valuesByMode: {base: {type: 'VARIABLE_ALIAS', id: 'remote-color'}}}
+  figma.variables.getLocalVariablesAsync = async () => [variable, local]
+  const target = {id: 'remote-color', key: 'color-key', remote: true, variableCollectionId: 'palette', resolvedType: 'COLOR',
+    valuesByMode: {day: {r: 17 / 255, g: 34 / 255, b: 51 / 255, a: 1}}}
+  figma.variables.getVariableByIdAsync = async id => id === target.id ? target : null
+  figma.variables.getVariableCollectionByIdAsync = async id => id === 'palette' ? {id, remote: true, key: 'library-palette',
+    defaultModeId: 'day', modes: [{modeId: 'day', name: 'Day'}]} : null
+  const model = {...button, bindings: {...button.bindings, fill: ['scale', 'fill']}}
+  assert.equal((await run('push', [model])).status, 'equal')
+  assert.equal(page.children[0].fills[0].boundVariables.color.id, local.id)
+  assert.deepEqual(page.children[0].explicitVariableModes, {})
+  assert.equal((await run('push', [model])).unchanged, 1)
+  target.valuesByMode.day.r = 0
+  assert.match((await run('push', [model])).components[0].conflicts.join(), /Token value differs for fill/)
 })

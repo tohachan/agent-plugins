@@ -17,3 +17,5 @@ Match the component profile’s `themeGlobal` to the global read by the Storyboo
 A shared palette uses the mode selections in the component profile. Compare the master's explicit mode and follow bound colors under that mode. See [theme collection mapping](../../profiles/theme-modes.md).
 
 The optional shared `figma-sync.json` accepts `{"preference":"figma"}`, `"code"` or `"decision"` as the preference value. A domain profile overrides the shared setting; a `sync --prefer` argument overrides both. See the [README and supported appearance fields](../../README.md#on-demand-sync-and-conflict-preference).
+
+For vertical Auto Layout, stroke, shadow, keyboard focus, held-pointer active states or line-height rebinds, read [component geometry, states and bindings](../../docs/component-sync.md). Compare the actual variant in each configured theme and inspect a second push for unchanged IDs and properties.

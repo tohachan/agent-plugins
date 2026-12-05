@@ -16,6 +16,10 @@ For a new consumer, run `init --project <root>`, review the generated profile, a
 
 Use the profile's collection strategy. For shared palettes verify that both configured mode names already exist and check the per-mode plan against the intended local collection. See [theme collection mapping](../../profiles/theme-modes.md).
 
+For a published variable, run `libraries` on the consumer file and select its collection with `--collection-key`. Match the published collection and variable keys in the canonical extension and the read-back. Check the fallback against the intended library mode. See [external variable workflows](../../docs/external-variables.md).
+
 When a managed text or effect style uses variables, inspect the binding entries in its canonical extension and compare the variable IDs in the snapshot and read-back. Check that a bound line height uses pixels before pushing to Figma. Review the layer index for each bound shadow color. See [local style variable bindings](../../profiles/README.md#local-style-variable-bindings).
 
 See the [ordered workflows and recovery guide](../../README.md#on-demand-sync-and-conflict-preference).
+
+For an intentional rename or deletion, use the dedicated `scripts/lifecycle.mjs` command and review the plan for the pinned file before applying it. See [token lifecycle](../../docs/token-lifecycle.md).

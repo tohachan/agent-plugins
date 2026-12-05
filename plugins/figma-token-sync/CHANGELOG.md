@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0
+
+- Preserve pixel line-height bindings on managed component text layers. Capture keyboard focus and held-pointer states, supported borders, shadows and focus outlines, and horizontal or vertical layouts from Storybook.
+- Review and apply individual local variable renames or deletions with stable IDs, managed push records and a whole-file reference check.
+- Discover variables from enabled libraries and preserve supported external aliases through pull, replay and push using their published keys.
+
 ## 0.5.0
 
 - Retain local variable bindings for text style font size, pixel line height and individual inner or drop shadow colors through pull, replay and push. The canonical extension identifies the field, collection role and token path, plus the unit for line height.

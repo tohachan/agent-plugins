@@ -1,10 +1,11 @@
+import { libraryCatalog, libraryFallback, libraryRequest, readLibraryGraph, prepareExternalVariables, readExternalVariables } from './library-variables.mjs'
 import { validateNativeLineHeight } from './style-bindings.mjs'
 import { sameVariableValue } from './color.mjs'
 import { faceWeight } from './style-values.mjs'
 import { applyStyles, prepareStyles } from './plugin-styles.mjs'
 
 // These functions run inside Desktop Bridge. Pass all inputs as data to figma_execute.
-async function snapshot(figma) {
+async function snapshot(figma, ownedNames, readExternal, request, catalog, graph) {
   const [collections, variables, textStyles, effectStyles] = await Promise.all([
     figma.variables.getLocalVariableCollectionsAsync(),
     figma.variables.getLocalVariablesAsync(),
@@ -17,12 +18,16 @@ async function snapshot(figma) {
     for (const key of keys) result[key] = object[key]
     return result
   }
+  const localCollections = collections.filter(c => !c.remote)
+  const localVariables = variables.filter(v => !v.remote)
+  const externalVariables = await readExternal(figma, localVariables, localCollections, ownedNames, request, catalog, graph)
   const styleKeys = ['id', 'name', 'description', 'boundVariables']
   return {
     fileKey: figma.fileKey || null,
     fileName: figma.root.name,
-    collections: collections.map(c => pick(c, ['id', 'name', 'defaultModeId', 'modes'])),
-    variables: variables.map(v => pick(v, [
+    ...(externalVariables.length && { externalVariables }),
+    collections: localCollections.map(c => pick(c, ['id', 'name', 'defaultModeId', 'modes'])),
+    variables: localVariables.map(v => pick(v, [
       'id', 'name', 'variableCollectionId', 'resolvedType', 'description', 'scopes', 'valuesByMode',
     ])),
     textStyles: textStyles.map(s => pick(s, styleKeys.concat([
@@ -34,8 +39,8 @@ async function snapshot(figma) {
   }
 }
 
-export function snapshotCode() {
-  return `return (${snapshot})(figma)`
+export function snapshotCode(ownedNames) {
+  return `return (${snapshot})(figma, ${JSON.stringify(ownedNames)}, ${readExternalVariables}, ${libraryRequest}, ${libraryCatalog}, ${readLibraryGraph})`
 }
 
 function orderedVariables(variables) {
@@ -63,7 +68,9 @@ function orderedVariables(variables) {
       throw new Error(`Expected a description and explicit scopes for ${path}`)
     }
     const check = types.get(item.resolvedType)
-    if (!check || !(item.value?.alias || check(item.value))) throw new Error(`Invalid value for ${path}`)
+    const external = item.value?.external
+    if (external && (![external.key, external.collectionKey].every(validName) || item.value.alias)) throw Error('Invalid library reference at ' + path)
+    if (!check || !(external || item.value?.alias || check(item.value))) throw new Error(`Invalid value for ${path}`)
     const physicalKey = JSON.stringify([item.collection, item.name])
     const shared = JSON.stringify([item.id, item.collectionId, item.resolvedType, item.description, [...item.scopes].sort(), Boolean(item.modeId)])
     if (metadata.has(physicalKey) && metadata.get(physicalKey) !== shared) throw new Error('Inconsistent shared variable metadata: ' + physicalKey)
@@ -88,7 +95,7 @@ function orderedVariables(variables) {
   return [...sorted]
 }
 
-async function apply(figma, fileKey, variables, styles, prepare, writeStyles, baseline, read, fontWeight, equalValue) {
+async function apply(figma, fileKey, variables, styles, prepare, writeStyles, baseline, read, fontWeight, equalValue, ownedNames, readExternal, prepareExternal, catalog, request, graph, fallback, libraryModes) {
   if (figma.fileKey !== fileKey) throw new Error('Active file differs from the snapshot')
   const [collections, existing] = await Promise.all([
     figma.variables.getLocalVariableCollectionsAsync(),
@@ -98,7 +105,7 @@ async function apply(figma, fileKey, variables, styles, prepare, writeStyles, ba
   const groups = new Map()
   const path = item => JSON.stringify([item.collection, item.name])
   for (const item of variables) {
-    const matches = collections.filter(c => c.name === item.collection)
+    const matches = collections.filter(c => !c.remote && c.name === item.collection)
     const collection = matches[0]
     const modes = item.modeId && collection && collection.modes.filter(m => m.name === item.modeName)
     if (matches.length > 1 || (item.modeId ? !modes || modes.length !== 1 || modes[0].modeId !== item.modeId :
@@ -107,7 +114,7 @@ async function apply(figma, fileKey, variables, styles, prepare, writeStyles, ba
       throw new Error('Ambiguous, changed or multi-mode collection: ' + item.collection)
     }
     groups.set(item.collection, collection)
-    const found = collection ? existing.filter(v => v.variableCollectionId === collection.id && v.name === item.name) : []
+    const found = collection ? existing.filter(v => !v.remote && v.variableCollectionId === collection.id && v.name === item.name) : []
     const variable = found[0]
     if (found.length > 1 || (variable && variable.resolvedType !== item.resolvedType) ||
         (item.id && (!variable || variable.id !== item.id)) ||
@@ -119,8 +126,9 @@ async function apply(figma, fileKey, variables, styles, prepare, writeStyles, ba
   const variableFor = binding => paths.get(path(binding))
   const existingById = new Map(existing.map(variable => [variable.id, variable]))
   const styleEdits = await prepare(figma, styles, fontWeight, variableFor, existingById)
+  const { imported: external } = await prepareExternal(figma, variables, catalog, baseline, request, graph, fallback, libraryModes, equalValue)
   if (baseline) {
-    const current = await read(figma)
+    const current = await read(figma, ownedNames, readExternal, request, catalog, graph)
     // Perform the final snapshot check inside the same bridge call as the writes.
     const normalize = value => JSON.stringify(value, (_, v) => {
       if (!v || typeof v !== 'object' || Array.isArray(v)) return v
@@ -151,8 +159,9 @@ async function apply(figma, fileKey, variables, styles, prepare, writeStyles, ba
         rollback.push(() => variable.remove())
         created.add(variable.id)
       }
-      const value = item.value && item.value.alias
-        ? figma.variables.createVariableAlias(paths.get(path(item.value.alias))) : item.value
+      let value = item.value
+      if (value?.alias) value = figma.variables.createVariableAlias(paths.get(path(value.alias)))
+      else if (value?.external) value = figma.variables.createVariableAlias(external.get(value.external.key))
       const previous = variable.valuesByMode[mode]
       const oldScopes = variable.scopes
       const oldDescription = variable.description
@@ -185,7 +194,17 @@ async function apply(figma, fileKey, variables, styles, prepare, writeStyles, ba
   return { fileKey, created: created.size, updated: updated.size, unchanged: paths.size - created.size - updated.size, styles: result }
 }
 
-export function pushCode({ fileKey, variables, styles = [] }, baseline = null) {
+// Resolve pending imports before computing literal style fields on the host. Importing a
+// published handle does not create an editable variable or modify the published library.
+export function libraryStyleInputsCode(plan, baseline) {
+  const encode = data => 'JSON.parse(' + JSON.stringify(JSON.stringify(data)) + ')'
+  const refs = plan.variables.filter(v => v.value?.external)
+  return `if (figma.fileKey !== ${JSON.stringify(plan.fileKey)}) throw Error('Active file differs from the plan')
+    return (await (${prepareExternalVariables})(figma, ${encode(refs)}, ${libraryCatalog}, ${encode(baseline)},
+      ${libraryRequest}, ${readLibraryGraph}, ${libraryFallback}, ${encode(plan.libraryModes ?? {})}, ${sameVariableValue})).rows`
+}
+
+export function pushCode({ fileKey, variables, styles = [], libraryModes = {} }, baseline = null, ownedNames) {
   if (typeof fileKey !== 'string' || !fileKey.trim()) throw new Error('Missing snapshot file key')
   const sorted = orderedVariables(variables)
   // Parse JSON as data in the plugin, including names, descriptions and string values.
@@ -210,5 +229,5 @@ export function pushCode({ fileKey, variables, styles = [] }, baseline = null) {
     }
   }
   const encode = data => 'JSON.parse(' + JSON.stringify(JSON.stringify(data)) + ')'
-  return `return (${apply})(figma, ${JSON.stringify(fileKey)}, ${encode(sorted)}, ${encode(styles)}, ${prepareStyles}, ${applyStyles}, ${encode(baseline)}, ${snapshot}, ${faceWeight}, ${sameVariableValue})`
+  return `return (${apply})(figma, ${JSON.stringify(fileKey)}, ${encode(sorted)}, ${encode(styles)}, ${prepareStyles}, ${applyStyles}, ${encode(baseline)}, ${snapshot}, ${faceWeight}, ${sameVariableValue}, ${JSON.stringify(ownedNames)}, ${readExternalVariables}, ${prepareExternalVariables}, ${libraryCatalog}, ${libraryRequest}, ${readLibraryGraph}, ${libraryFallback}, ${encode(libraryModes)})`
 }

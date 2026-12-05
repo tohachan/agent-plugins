@@ -42,5 +42,19 @@ export function decodeSnapshot(record, expectedKey) {
       throw Error('Invalid recorded variable ' + variable.name)
     }
   }
+  if (snapshot.externalVariables !== undefined) {
+    if (!Array.isArray(snapshot.externalVariables)) throw Error('Expected snapshot.externalVariables array')
+    const ids = new Set(snapshot.variables.map(v => v.id))
+    for (const row of snapshot.externalVariables) {
+      if (!object(row) || !text(row.id) || ids.has(row.id)) throw Error('Invalid external variable ID')
+      ids.add(row.id)
+      if (text(row.error)) continue
+      if (![row.key, row.collectionKey, row.name].every(text) || !['FLOAT','COLOR','STRING','BOOLEAN'].includes(row.resolvedType) ||
+          !Array.isArray(row.modes) || !row.modes.every(m => object(m) && text(m.modeId) && text(m.name)) ||
+          !row.modes.some(m => m.modeId === row.defaultModeId) || !object(row.valuesByMode)) {
+        throw Error('Invalid recorded library variable ' + row.id)
+      }
+    }
+  }
   return snapshot
 }
