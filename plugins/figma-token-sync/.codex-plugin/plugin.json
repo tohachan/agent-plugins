@@ -1,7 +1,7 @@
 {
   "name": "figma-token-sync",
-  "version": "0.1.0",
-  "description": "Compile design tokens and synchronize scoped Figma variables and local styles through Desktop Bridge.",
+  "version": "0.2.0",
+  "description": "Compile design tokens, synchronize local Figma variables and styles, and compare or publish profiled Storybook components through Desktop Bridge.",
   "license": "MIT",
   "keywords": [
     "figma",
@@ -11,11 +11,12 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "Figma Token Sync",
-    "shortDescription": "Compile and synchronize project design tokens",
+    "shortDescription": "Sync design tokens and Storybook components",
     "category": "Developer Tools",
     "defaultPrompt": [
       "Pull tokens from the active Figma file into this project.",
-      "Preview the code-to-Figma token plan."
+      "Preview the code-to-Figma token plan.",
+      "Compare the configured Storybook components with Figma."
     ]
   }
 }

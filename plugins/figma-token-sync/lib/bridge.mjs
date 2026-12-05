@@ -39,6 +39,14 @@ export async function withBridge(profile, callback, expectedKey) {
     }
     return callback({
       status: initial,
+      async components(action, namespace, models, baseline) {
+        if (!['compare', 'push'].includes(action)) throw new Error('Unknown component operation')
+        if (action === 'push' && (!expectedKey || baseline == null)) throw new Error('Push requires a pinned file and comparison baseline')
+        const { componentCode } = await import('./component-figma.mjs')
+        const report = await execute(componentCode(action, namespace, models, initial.fileKey, baseline))
+        if (report?.fileKey !== initial.fileKey) throw new Error('Component report differs from connected file')
+        return report
+      },
       async snapshot() {
         const result = await execute(snapshotCode())
         if (result?.fileKey !== initial.fileKey) throw new Error('Snapshot file differs from connected file')

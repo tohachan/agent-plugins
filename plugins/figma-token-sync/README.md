@@ -1,10 +1,10 @@
 # Figma Token Sync
 
-Use one CLI for a project's CSS and TypeScript builds and its on-demand Figma token exchange. Requires Node 24.15 or later. The build and drift check use Node built-ins and work offline.
+Build CSS and TypeScript from DTCG tokens, exchange local Figma variables and styles, and publish editable components from selected Storybook stories. Requires Node 24.15 or later. The build and drift check use Node built-ins and work offline.
 
 ## Install and connect
 
-From the local marketplace checkout, run `scripts/install.sh --local --plugin figma-token-sync`. Claude Code and Codex load the `sync-tokens` skill from their installed plugin. The same CLI runs directly from a pinned checkout or a copy of this plugin directory under consumer tooling. Vendor the whole plugin directory, including `scripts/`, `lib/`, `profiles/schema.json` and the license. This gives local npm scripts and CI a versioned executable independent of an agent cache.
+From the local marketplace checkout, run `scripts/install.sh --local --plugin figma-token-sync`. Claude Code and Codex load the `sync-tokens` and `sync-components` skills from their installed plugin. The same CLI runs directly from a pinned checkout or a copy of this plugin directory under consumer tooling. Vendor the whole plugin directory, including `scripts/`, `lib/`, `profiles/schema.json` and the license. This gives local npm scripts and CI a versioned executable independent of an agent cache.
 
 Bridge commands use the separate [southleft/figma-console-mcp](https://github.com/southleft/figma-console-mcp) Local Mode server and its Figma Desktop Bridge development plugin. The tested upstream revision is `d06223f3a9e45763bfd9abcf53c25b47b3519939` (2.5.1, MIT). Use the manifest in the permanent upstream checkout. Open the target Figma Design file, run the plugin and leave its panel open. Set the profile's `bridge.command` and `bridge.args` to launch the upstream local stdio server from the consumer directory. For example, `{"command":"node","args":["/absolute/path/to/figma-console-mcp/dist/local.js"]}`. The bridge uses loopback WebSockets, normally on port 9223. The Plugin API operations used here work without a REST credential.
 
@@ -54,6 +54,39 @@ Each bridge sync stores its raw input and derived files under the profile's snap
 The compiler supports sRGB colors, dimensions, durations, numbers, font families/weights, typography and shadow composites with DTCG references. Local Figma variables use one mode per managed collection. Managed styles use the configured prefixes and representable Plugin API properties. Unrepresentable styles are reported on pull; conflicts in managed styles stop the operation. The profile controls font substitutions, pixel conversion and CSS-only expressions. Verify the run's skipped items when moving between consumers.
 
 Original compiler and sync adapter extracted from Factory Inspector. Upstream Desktop Bridge, its MCP server and the companion skills have independent releases. UI components, stories, palettes and consumer checks belong to each consumer.
+
+## Storybook components
+
+Use a separate consumer profile, `figma-components.json`. A consumer owns its stories, selectors, font faces, Figma bindings, adoption IDs and verification commands. Keep the namespace and per-component keys stable across renames. The minimal profile below captures one horizontal control. Add an `iconStoryId` with the same selector to capture an optional icon. A visible SVG in the base story represents a default icon.
+
+```json
+{
+  "version": 1,
+  "namespace": "sample-app",
+  "storybookDir": "storybook-static",
+  "bridge": { "command": "node", "args": ["tooling/figma/server.mjs"] },
+  "components": [{
+    "key": "primary-button",
+    "name": "Button / Primary",
+    "storyId": "controls-button--primary",
+    "selector": "button",
+    "font": { "family": "Inter", "style": "Medium" },
+    "bindings": { "fill": ["colors-light", "primary"] }
+  }]
+}
+```
+
+Build the consumer’s Storybook. Capture uses the consumer’s `@playwright/test` or `playwright` installation to launch Chromium and render each story’s light theme from the local static build. Install the configured font faces on the capture host and enable them in Figma. Capture checks the family and PostScript face actually used to render the label and reports a mismatch if Chromium substitutes a different face. Run the component CLI from any working directory.
+
+```sh
+node /path/to/figma-token-sync/scripts/components.mjs capture --project /path/to/consumer
+node /path/to/figma-token-sync/scripts/components.mjs compare --project /path/to/consumer
+node /path/to/figma-token-sync/scripts/components.mjs push --project /path/to/consumer --file-key TARGET_KEY
+```
+
+`capture` emits the desired models from rendered stories, including resolved label, geometry, colors and optional SVG. Its input is the configured static Storybook build, so rebuild after changing the component, theme or story. `compare` reports component node IDs, field differences and ownership conflicts from the active file. Use that report when reviewing Figma-side edits for changes to the consumer's component code. `push` captures again, takes a fresh comparison as its baseline, applies a scoped update and compares again. All three commands support `--profile relative/path.json`. The stdout payload is JSON. Exit 0 means success, 3 means a read-only comparison found differences, 1 indicates a conflict or failed operation and 2 indicates invalid arguments.
+
+For an existing master, explicitly set `adopt` to a map from its Figma file key to its node ID, for example `{"TargetFileKey":"12:34"}`. Otherwise an unmanaged component with the requested name blocks the write. Component properties and managed layers are reconciled in place. Use the report to resolve competing edits or ambiguous children. After an interrupted write, compare the live file again. The capture model covers a centered horizontal control with an unwrapped text label and up to one flat, monochrome inline SVG. Interactive behaviour, screen composition and other component structures remain consumer-owned. See the [component profile schema](profiles/components.schema.json).
 
 ## Checks
 

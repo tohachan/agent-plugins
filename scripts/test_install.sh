@@ -66,6 +66,16 @@ print(next(p["version"] for p in json.load(sys.stdin)["installed"] if p["pluginI
       plugin_dir="$CODEX_HOME/plugins/cache/agent-plugins/figma-token-sync/$version"
     fi
     test -f "$plugin_dir/skills/sync-tokens/SKILL.md"
+    test -f "$plugin_dir/skills/sync-components/SKILL.md"
+    test -f "$plugin_dir/profiles/components.schema.json"
+    (cd "$WORK" && node "$plugin_dir/scripts/components.mjs" --help &&
+      node --input-type=module - "$plugin_dir" <<'JS'
+import { pathToFileURL } from 'node:url'
+for (const name of ['component-capture', 'component-figma']) {
+  await import(pathToFileURL(process.argv[2] + '/lib/' + name + '.mjs'))
+}
+JS
+    )
     (cd "$WORK" && node "$plugin_dir/scripts/cli.mjs" build --project "$WORK/consumer" &&
       node "$plugin_dir/scripts/cli.mjs" check --project "$WORK/consumer")
     echo "ok   - $rt installed Figma plugin builds consumer outside its cache"

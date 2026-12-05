@@ -5,9 +5,9 @@ import schema from '../profiles/schema.json' with { type: 'json' }
 export const canonicalNames = Object.freeze(Object.keys(schema.properties.files.properties))
 
 // This validator implements the keywords used by the bundled editor schema.
-function check(value, rule, field) {
+export function check(value, rule, field, document = schema) {
   const fail = message => { throw new TypeError(field + ': ' + message) }
-  if (rule.$ref) return check(value, schema.$defs[rule.$ref.split('/').pop()], field)
+  if (rule.$ref) return check(value, document.$defs[rule.$ref.split('/').pop()], field, document)
   if (Object.hasOwn(rule, 'const') && value !== rule.const) fail('expected ' + rule.const)
   if (rule.enum && !rule.enum.includes(value)) fail('expected one of ' + rule.enum.join(', '))
   const kind = value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value
@@ -18,15 +18,16 @@ function check(value, rule, field) {
   if (kind === 'number' && (!Number.isFinite(value) || value <= (rule.exclusiveMinimum ?? -Infinity))) fail('out of range')
   if (kind === 'array') {
     if (value.length < (rule.minItems ?? 0)) fail('missing entries')
+    if (value.length > (rule.maxItems ?? Infinity)) fail('too many entries')
     if (rule.uniqueItems && new Set(value).size !== value.length) fail('duplicate entries')
-    value.forEach((item, i) => check(item, rule.items, field + '[' + i + ']'))
+    value.forEach((item, i) => check(item, rule.items, field + '[' + i + ']', document))
   }
   if (kind === 'object') {
     for (const k of rule.required ?? []) if (!Object.hasOwn(value, k)) fail('missing ' + k)
     for (const [k, item] of Object.entries(value)) {
       const child = Object.hasOwn(rule.properties ?? {}, k) ? rule.properties[k] : rule.additionalProperties
       if (!child) fail('unknown field ' + k)
-      check(item, child, field + '.' + k)
+      check(item, child, field + '.' + k, document)
     }
   }
 }
