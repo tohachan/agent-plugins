@@ -25,7 +25,7 @@ function fixture() {
       setExplicitVariableModeForCollection(group, modeId) { this.explicitVariableModes[group.id] = modeId },
       setBoundVariable(field, v) {
         if (!v) { delete this.boundVariables[field]; return }
-        this[field] = field === 'lineHeight' ? {unit:'PIXELS', value:v.valuesByMode.base} : v.valuesByMode.base
+        this[field] = field === 'lineHeight' ? {unit:'PIXELS', value:v.valuesByMode.base} : field === 'opacity' ? v.valuesByMode.base/100 : v.valuesByMode.base
         const a = {type: 'VARIABLE_ALIAS', id: v.id}
         this.boundVariables[field] = ['fontSize', 'lineHeight'].includes(field) ? [a] : a
       },
@@ -416,4 +416,66 @@ test('a local fill backed by a published color stays bound to the local variable
   assert.equal((await run('push', [model])).unchanged, 1)
   target.valuesByMode.day.r = 0
   assert.match((await run('push', [model])).components[0].conflicts.join(), /Token value differs for fill/)
+})
+
+test('numeric opacity guards type/range, preserves local identity and distinguishes a one-percent drift from rebind', async () => {
+  const {run,variable,figma,page}=fixture()
+  const first={...variable,id:'muted',name:'muted',valuesByMode:{base:72}}
+  const second={...first,id:'other',name:'alternate'}
+  figma.variables.getLocalVariablesAsync=async()=>[variable,first,second]
+  const m={...button,opacity:.72,bindings:{...button.bindings,opacity:['scale','muted']}}
+  assert.equal((await run('push',[m])).status,'equal')
+  const master=page.children[0]
+  assert.equal(master.boundVariables.opacity.id,first.id)
+  master.setBoundVariable('opacity',second)
+  assert.deepEqual((await run('compare',[m])).components[0].differences,['opacity.binding'])
+  master.setBoundVariable('opacity',null);master.opacity=.73
+  assert.deepEqual((await run('compare',[m])).components[0].differences,['opacity.binding','opacity'])
+  first.valuesByMode.base=101
+  assert.equal((await run('push',[{...m,opacity:1}])).status,'conflict')
+  first.valuesByMode.base=58
+  assert.equal((await run('push',[{...m,opacity:.58}])).status,'equal')
+  assert.equal(master.boundVariables.opacity.id,first.id)
+  assert.equal(master.opacity,.58)
+  assert.equal((await run('push',[{...m,opacity:.58}])).unchanged,1)
+})
+
+test('keyed composition reuses native text and nested instance, respects overrides, foreign nodes and swaps', async () => {
+  const {run,figma,page,node}=fixture()
+  figma.createComponent=()=>{
+    const main=node('COMPONENT',page)
+    main.layoutMode='NONE'
+    main.createInstance=()=>{
+      const child=node('INSTANCE',page)
+      child.getMainComponentAsync=async()=>main
+      child.componentProperties=Object.fromEntries(Object.entries(main.componentPropertyDefinitions).map(([key,v])=>[key,{type:v.type,value:v.defaultValue}]))
+      child.setProperties=props=>{for (const [k,v] of Object.entries(props)) child.componentProperties[k].value=v}
+      child.overrides=[]
+      return child
+    }
+    return main
+  }
+  const text={kind:'text',selector:'.title',x:2,y:4,width:85,height:20,font:button.font,fontSize:12,lineHeight:16,ink:'#ffffff'}
+  const comp={key:'card',name:'Card',font:button.font,width:150,height:80,layers:[
+    {...text,key:'title',text:'Title'},{...text,key:'hint',selector:'.hint',text:'Hint',y:26},
+    {kind:'instance',key:'status',componentKey:'action',x:96,y:2,width:40,height:24,text:'Pending'},
+  ]}
+  const list=[comp,button]
+  assert.equal((await run('push',list)).status,'equal')
+  const card=page.children.find(n=>n.name==='Card'), [title,hint,child]=card.children
+  const extra=node('FRAME',card), kept=card.children.map(n=>n.id)
+  child.opacity=.4;child.overrides=[{id:'retained',overriddenFields:['opacity']}]
+  hint.characters='New hint';child.setProperties({[Object.keys(child.componentProperties)[0]]:'Finished'})
+  const differences=(await run('compare',list)).components[0].differences
+  assert.deepEqual(differences,['layer.hint.text','layer.status.text'])
+  comp.layers[1].text='New hint';comp.layers[2].text='Finished'
+  comp.layers[0].text='Updated title'
+  assert.equal((await run('push',list)).status,'equal')
+  assert.deepEqual(card.children.map(n=>n.id),kept)
+  assert.equal(extra.parent,card);assert.equal(title.characters,'Updated title')
+  assert.equal(child.opacity,.4);assert.equal(child.overrides.length,1)
+  assert.equal((await run('push',list)).unchanged,2)
+  child.getMainComponentAsync=async()=>card
+  assert.equal((await run('push',list)).status,'conflict')
+  assert.deepEqual(card.children.map(n=>n.id),kept)
 })

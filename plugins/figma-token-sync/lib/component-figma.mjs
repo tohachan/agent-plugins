@@ -1,7 +1,9 @@
+import { compositionAdapter } from './component-composition.mjs'
 import { libraryRequest } from './library-variables.mjs'
 
 // Serialized into figma_execute. Keep this function independent of Node and module state.
-async function synchronize(figma, action, namespace, models, fileKey, baseline, request) {
+async function synchronize(figma, action, namespace, models, fileKey, baseline, request, compositions) {
+  const composition = compositions(figma)
   if (figma.fileKey !== fileKey) throw new Error('Active Figma file changed')
   await figma.loadAllPagesAsync()
   function loadTokens() {
@@ -95,14 +97,15 @@ async function synchronize(figma, action, namespace, models, fileKey, baseline, 
   function valueOf(model, field, key) {
     if (field === 'paddingRight') return model.padRight ?? model.padX
     if (field === 'paddingBottom') return model.padBottom ?? model.padY
-    return model[key]
+    return key === 'opacity' ? model.opacity ?? 1 : model[key]
   }
   function marked(model) { return JSON.stringify([namespace, model.key]) }
   async function inspect(model, published) {
     const differences = [], details = [], conflicts = [], observed = [], tokens = {}
     function check(field, actual, expected, numeric) {
       observed.push([field, actual])
-      if (numeric ? !close(actual, expected) : actual !== expected) {
+      const equal = numeric ? (field === 'opacity' ? Math.abs(actual - expected) < 0.00001 : close(actual, expected)) : actual === expected
+      if (!equal) {
         differences.push(field)
         details.push({ field, figma: actual, storybook: expected })
       }
@@ -171,9 +174,17 @@ async function synchronize(figma, action, namespace, models, fileKey, baseline, 
         }
         observed.push([field, found[0].id, value])
         const color = type === 'COLOR' && rgb(model[field])
+        // Figma resolves a variable bound to opacity as a percentage (72 becomes 0.72).
+        if (field === 'opacity') {
+          if (!Number.isFinite(value) || value < 0 || value > 100) {
+            conflicts.push('Opacity variable must be a percentage from 0 to 100: ' + path.join('/'))
+            continue
+          }
+          value /= 100
+        }
         const matches = color ? value && (value.a === 1 || value.a === undefined) &&
           ['r', 'g', 'b'].every(k => Math.round(value[k] * 255) === Math.round(color[k] * 255))
-          : close(value, model[field])
+          : field === 'opacity' ? Math.abs(value-model.opacity)<=0.00001 : close(value, model[field])
         if (!matches) {
           conflicts.push('Token value differs for ' + field + ': ' + path.join('/'))
           details.push({field, figma: value, storybook: model[field], binding: path})
@@ -210,6 +221,12 @@ async function synchronize(figma, action, namespace, models, fileKey, baseline, 
       if (masters.some(n => n.name === model.setName && !members.some(m => n.getPluginData(owner) === marked(m) || (m.adopt && m.adopt[fileKey] === n.id)))) conflicts.push('Another master has the requested set name')
     } else if (masters.some(n => n !== c && n.name === model.name)) conflicts.push('Another master has the requested name')
     const s = { model, c, set, differences, details, conflicts, observed, tokens, modes, identity }
+    if (model.layers) {
+      if (c && c.parent.type==='COMPONENT_SET') conflicts.push('Composition master belongs to a component set')
+      await composition.inspect(s,models,key => marked({key}))
+      return s
+    }
+    if (c?.getPluginData('designSyncComposition')) { conflicts.push('Master has a different composition contract');return s }
     if (!c) { differences.push('master'); return s }
     if (c.parent.type === 'COMPONENT_SET' && (!set || c.parent.id !== set.id)) {
       conflicts.push('Master belongs to a component set outside this profile')
@@ -308,7 +325,7 @@ async function synchronize(figma, action, namespace, models, fileKey, baseline, 
       }
     }
     check('name', c.name, model.name)
-    check('opacity', c.opacity, model.opacity === undefined ? 1 : model.opacity, true)
+    bound(c, 'opacity', 'opacity')
     const geometry = layout(model)
     check('layoutMode', c.layoutMode, geometry.direction)
     check('primaryAxisAlignItems', c.primaryAxisAlignItems, geometry.primary)
@@ -451,9 +468,10 @@ async function synchronize(figma, action, namespace, models, fileKey, baseline, 
   const report = result(before)
   if (action === 'compare' || report.status === 'conflict') return report
   if (baseline && report.baseline !== baseline) throw new Error('Figma components changed after comparison')
-  const changes = before.filter(s => s.differences.length)
+  const changes = before.filter(s => s.differences.length).sort((a,b)=>Number(!!a.model.layers)-Number(!!b.model.layers))
   // Load both old and requested faces before editing any text node.
   for (const s of changes) {
+    if (s.model.layers) {await composition.fonts(s); continue}
     await figma.loadFontAsync(s.model.font)
     if (s.label) await figma.loadFontAsync(s.label.fontName)
   }
@@ -542,12 +560,14 @@ async function synchronize(figma, action, namespace, models, fileKey, baseline, 
         createdMasters.push(c)
         c.x = right; c.y = 0; right += m.width + 40
       }
+      s.target = c
+      if (m.layers) { composition.apply(s,c,before);continue }
       for (const {collection, id, inherited} of s.modes.values()) {
         const current = (c.explicitVariableModes || {})[collection.id] ||
           (inherited && ((c.resolvedVariableModes || {})[collection.id] || collection.defaultModeId))
         if (current !== id) c.setExplicitVariableModeForCollection(collection, id)
       }
-      c.name = m.name; c.opacity = m.opacity === undefined ? 1 : m.opacity; c.layoutMode = layout(m).direction
+      c.name = m.name; c.layoutMode = layout(m).direction
       c.primaryAxisAlignItems = layout(m).primary; c.counterAxisAlignItems = layout(m).counter
       c.resize(m.width, m.height)
       c.primaryAxisSizingMode = c.layoutMode === 'VERTICAL' && !(m.icon && m.icon.optional) ? 'FIXED' : 'AUTO'
@@ -562,6 +582,7 @@ async function synchronize(figma, action, namespace, models, fileKey, baseline, 
           node[field] = valueOf(m, field, key)
         }
       }
+      setNumber(c, 'opacity', 'opacity')
       aliases.forEach(([field, key]) => setNumber(c, field, key))
       c.strokes = m.border ? [paint(m.border.color, null, m.border.opacity)] : []
       if (m.border) {
@@ -650,5 +671,5 @@ export function componentCode(action, namespace, models, expectedKey, baseline =
     throw new Error('Expected component action, namespace, models and active file key')
   }
   const args = [action, namespace, models, expectedKey, baseline].map(v => JSON.stringify(v)).join(', ')
-  return 'return (' + synchronize + ')(figma, ' + args + ', ' + libraryRequest + ')'
+  return 'return (' + synchronize + ')(figma, ' + args + ', ' + libraryRequest + ', ' + compositionAdapter + ')'
 }

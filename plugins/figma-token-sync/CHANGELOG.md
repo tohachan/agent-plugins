@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0
+
+- Compile cubic Bézier easing, linear gradients and borders. Project supported gradients and borders onto managed Figma samples and preserve italic text styles.
+- Synchronize component opacity bindings and profiled multi-layer Storybook components with named text layers and nested native instances.
+- Track additions, changes and deletions against a common baseline pinned to a Figma file. Review a native deletion before propagating it to canonical tokens.
+
 ## 0.6.0
 
 - Preserve pixel line-height bindings on managed component text layers. Capture keyboard focus and held-pointer states, supported borders, shadows and focus outlines, and horizontal or vertical layouts from Storybook.

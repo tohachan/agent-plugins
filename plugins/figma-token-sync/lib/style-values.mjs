@@ -9,7 +9,8 @@ export function faceWeight(style) {
     semibold: 600, demibold: 600, bold: 700, extrabold: 800, ultrabold: 800,
     heavy: 900, black: 900, extrablack: 950, ultrablack: 950,
   }
-  const name = style.toLowerCase().replace(/[ -]/g, '')
+  const face = style.toLowerCase().replace(/[ -]/g, '')
+  const name = face === 'italic' ? 'regular' : face.replace(/italic$/, '')
   return Object.prototype.hasOwnProperty.call(weights, name) ? weights[name] : undefined
 }
 
@@ -17,16 +18,16 @@ export function typography(style) {
   const size = style.fontSize
   const spacing = style.letterSpacing
   const line = style.lineHeight
-  // DTCG typography has no italic, variable-axis, paragraph or decoration fields.
+  // Named italic faces can expose an equivalent ital axis. Preserve all other axis limits.
   const axes = style.fontName?.variationSettings ?? {}
   const customAxis = Object.entries(axes).some(([axis, value]) =>
-    !(axis === 'slnt' && value === 0 || axis === 'wght' && value === faceWeight(style.fontName.style)))
+    !(axis === 'ital' && value === (/italic$/i.test(style.fontName.style) ? 1 : 0) || axis === 'slnt' && value === 0 || axis === 'wght' && value === faceWeight(style.fontName.style)))
   if (customAxis ||
       style.textCase && style.textCase !== 'ORIGINAL' || style.textDecoration && style.textDecoration !== 'NONE' ||
       style.leadingTrim && style.leadingTrim !== 'NONE' || style.textWrapStyle && style.textWrapStyle !== 'AUTO' ||
       style.paragraphIndent || style.paragraphSpacing || style.hangingList || style.hangingPunctuation || style.listSpacing) return
   const face = style.fontName?.style?.toLowerCase().replace(/[ -]/g, '')
-  if (!face || /italic|oblique/.test(face)) return
+  if (!face || /oblique/.test(face)) return
   const weight = style.fontWeight ?? faceWeight(face)
   if (!style.fontName?.family || !(size > 0) || !Number.isFinite(weight)) return
   if (!['PERCENT', 'PIXELS'].includes(spacing?.unit) || !['PERCENT', 'PIXELS'].includes(line?.unit)) return

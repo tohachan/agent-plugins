@@ -50,15 +50,14 @@ export function ownershipWitness(profile, fileKey, baseline, id) {
   return {fileKey, id, collection:group.name, collectionId:group.id, oldName:target.name, resolvedType:target.resolvedType, modeIds}
 }
 
-function consumerState(profile, request, componentProfiles) {
-  const docs = readCanonical(profile)
+export function componentUsage(profile, request, componentProfiles = defaultComponents(profile)) {
   const blockers = []
   const components = []
   for (const file of componentProfiles) {
     const config = loadComponentProfile(profile.projectRoot, file)
     const state = config.appearance ? readAppearance(config) : {}
     components.push({file, config:read(projectPath(profile, file)), state})
-    for (const field of ['colorVariables', 'dimensionVariables']) {
+    for (const field of ['colorVariables', 'dimensionVariables', 'numberVariables']) {
       if (Object.hasOwn(config.appearance?.[field]?.[request.collection] ?? {}, request.oldName)) {
         blockers.push(file + ': appearance.' + field + ' still maps ' + request.collection + '/' + request.oldName)
       }
@@ -70,6 +69,12 @@ function consumerState(profile, request, componentProfiles) {
       }
     }
   }
+  return {components, blockers}
+}
+
+function consumerState(profile, request, componentProfiles) {
+  const docs = readCanonical(profile)
+  const {components, blockers} = componentUsage(profile, request, componentProfiles)
   const {projectRoot, ...config} = profile
   return {docs, blockers, sourceHash:hash({config, docs, components})}
 }

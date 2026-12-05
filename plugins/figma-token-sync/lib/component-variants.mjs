@@ -1,7 +1,7 @@
 // Each expanded entry captures one real browser state and maps to one Figma master.
 export function expandVariants(spec) {
   const {variants, key, name, bindings = {}, adopt = {}, cssSelector} = spec
-  if (!variants) return [{key, name, bindings, adopt, cssSelector, ...(spec.libraryModes && {libraryModes: spec.libraryModes})}]
+  if (!variants) return [{key, name, bindings, adopt, cssSelector, ...(spec.layers && {layers: spec.layers}), ...(spec.libraryModes && {libraryModes: spec.libraryModes})}]
   if (!cssSelector) throw Error('A variant matrix requires a selector for the operational component: ' + key)
   const groups = []
   for (const axis of ['themes', 'states', 'sizes']) {

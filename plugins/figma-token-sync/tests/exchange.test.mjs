@@ -61,7 +61,7 @@ test('checks actual scopes, shadow/text ownership and unsupported properties bef
   assert.deepEqual(copy.docs, docs)
   snap.textStyles[0].fontSize = 15
   assert.equal(fromSnapshot(profile, snap, docs).docs.typography.body.$value.fontSize.value, 15)
-  snap.textStyles[0].fontName.style = 'Italic'
+  snap.textStyles[0].fontName.style = 'Oblique'
   assert.throws(() => createPlan(profile, snap, docs), /Unsupported fields/)
   snap.textStyles = []
   snap.variables[0].scopes = ['TEXT_FILL']

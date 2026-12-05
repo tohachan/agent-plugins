@@ -53,3 +53,5 @@ When a style binds its font size, an unbound line height in pixels and an unboun
 After editing the bindings, run `build`, inspect `plan --file-key KEY`, then `push --file-key KEY` and check the read-back. For shadow layers, review the layer indices after reordering the composite. Keep field bindings on explicit composite fields. A pull materializes any composite alias that needs its own field bindings.
 
 For component text layers, declare `bindings.lineHeight` on the control. For code import, map each selectable token in the component profile’s `appearance.dimensionVariables`. See [component geometry, states and bindings](../docs/component-sync.md).
+
+Use the optional `figma.sampleNamespace` to exchange gradient and border specimens in the active file. The configured Figma extension on a typography token also accepts `fontStyle`. [Composite tokens and italic type](../docs/composite-tokens.md)

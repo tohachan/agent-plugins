@@ -14,6 +14,8 @@ For a new consumer, run `init --project <root>`, review the generated profile, a
 3. For normal reconciliation use `sync --file-key KEY`. The default `figma` preference imports supported Figma changes and runs consumer checks. The optional project-root `figma-sync.json` sets `preference` to `figma`, `code` or `decision` for both domains. A token profile setting overrides the shared file, followed by the invocation's `--prefer`. In `decision` mode report the differences and await the caller's explicit choice before retrying with a side. Directional `pull` and `push` deliberately select Figma or code.
 4. Review the scoped record, skipped values, code-only items, canonical diff and generated outputs. Rebuild the real Storybook, compare components and use the component skill with the same intended side. Run the consumer's full checks after pulling.
 
+For gradients and solid border samples, verify the configured sample namespace, plan entries and recorded node IDs. For italic text, verify the installed family, weight and face. See [composite tokens and italic type](../../docs/composite-tokens.md).
+
 Use the profile's collection strategy. For shared palettes verify that both configured mode names already exist and check the per-mode plan against the intended local collection. See [theme collection mapping](../../profiles/theme-modes.md).
 
 For a published variable, run `libraries` on the consumer file and select its collection with `--collection-key`. Match the published collection and variable keys in the canonical extension and the read-back. Check the fallback against the intended library mode. See [external variable workflows](../../docs/external-variables.md).
@@ -23,3 +25,5 @@ When a managed text or effect style uses variables, inspect the binding entries 
 See the [ordered workflows and recovery guide](../../README.md#on-demand-sync-and-conflict-preference).
 
 For an intentional rename or deletion, use the dedicated `scripts/lifecycle.mjs` command and review the plan for the pinned file before applying it. See [token lifecycle](../../docs/token-lifecycle.md).
+
+For a tracked project, inspect the live plan’s `threeWay.changes` before picking a direction. Review `deleted-figma` against its canonical paths and pass the recorded plan to `accept-deletions`. Use the native lifecycle procedure for `deleted-code` and reconcile identity or delete/edit conflicts explicitly. [Common baseline workflow](../../docs/common-baseline.md)

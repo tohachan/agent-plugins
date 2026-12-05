@@ -20,7 +20,11 @@ In an existing project, pass its root as `--project` and optionally a project-re
 
 For consumer variables linked to a published library, see [discovering published keys, syncing aliases and choosing fallback modes](docs/external-variables.md).
 
+For timing curves, gradients, borders and italic type, see the [token formats and editable canvas samples](docs/composite-tokens.md).
+
 Use the [managed variable lifecycle workflow](docs/token-lifecycle.md) to review and apply an ID-preserving rename or a reference-checked deletion.
+
+Use the [common baseline workflow](docs/common-baseline.md) to distinguish a new token from a removal, review delete/edit conflicts and propagate confirmed deletions.
 
 ## Connect the example to Figma Desktop
 

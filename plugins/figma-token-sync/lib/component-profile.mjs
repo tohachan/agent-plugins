@@ -32,5 +32,20 @@ export function loadComponentProfile(project, file = 'figma-components.json') {
       nodes.add(target)
     }
   }
+  for (const component of profile.components.filter(c => c.layers)) {
+    if (component.variants || component.iconStoryId || component.adopt || Object.keys(component.bindings ?? {}).length) {
+      throw Error('Keyed compositions require a standalone master with an explicit layer list')
+    }
+    const slots = new Set()
+    for (const layer of component.layers) {
+      if (slots.has(layer.key) || (Object.hasOwn(Object.prototype,layer.key) || layer.key === 'prototype')) throw Error('Duplicate or reserved layer key: ' + layer.key)
+      slots.add(layer.key)
+      if (layer.kind === 'text' && layer.componentKey) throw Error('Unexpected componentKey on text layer ' + layer.key)
+      if (layer.kind === 'instance') {
+        const target = profile.components.find(c => c.key === layer.componentKey)
+        if (!target || target.layers || target.variants || layer.font) throw Error('Expected a standalone child component for ' + layer.key)
+      }
+    }
+  }
   return profile
 }

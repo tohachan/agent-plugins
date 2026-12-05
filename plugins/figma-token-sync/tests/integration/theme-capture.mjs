@@ -22,18 +22,21 @@ try {
         padding: 2px 4px 6px 8px; gap: 7px; border: 1px solid #123456; box-shadow: 1px 2px 3px 0px rgb(0 0 0 / 0.25); }
       html.column button:focus-visible { outline: 2px solid #abcdef; outline-offset: 3px; }
       html.column button:active { border-width: 3px; }
+      .card {font: 16px/20px "${font.family}"; width:220px;display:grid;grid-template-columns:140px 80px;}
       html.dark button { background: #333333; color: white; }
     </style>
     <div id="storybook-root"><button>Save</button></div>
     <script>
       const query = new URLSearchParams(location.search)
+      if (query.get('id') === 'sample--card') document.querySelector('#storybook-root').innerHTML =
+        '<div class="card"><div><span class="title">Delivery</span></div><button>Sent</button><span class="hint">Friday</span></div>'
       const globalName = query.get('id') === 'sample--custom' ? 'colorScheme' : 'theme'
       const dark = query.get('globals') === globalName + ':dark'
       document.documentElement.className = dark ? 'dark' : 'light'
       if (query.get('id') === 'sample--column') document.documentElement.classList.add('column')
     </script>`)
   await writeFile(join(directory, 'index.json'), JSON.stringify({ entries: {
-    'sample--column': { type: 'story' }, 'sample--default': { type: 'story' }, 'sample--custom': { type: 'story' },
+    'sample--card': {type: 'story'}, 'sample--column': { type: 'story' }, 'sample--default': { type: 'story' }, 'sample--custom': { type: 'story' },
   } }))
   for (const [storyId, globals] of [['sample--default', {}], ['sample--custom', { themeGlobal: 'colorScheme' }]]) {
     const profile = {
@@ -65,5 +68,16 @@ try {
     assert.equal(c.shadow.blur,3); assert.ok(Math.abs(c.shadow.opacity - 0.25) < 1 / 255)
     assert.equal(c.fill,c.theme === 'dark' ? '#333333' : '#eeeeee')
   }
+  profile.components=[{key:'card',name:'Card',storyId:'sample--card',selector:'.card',cssSelector:'.card',font,
+    layers:[{key:'title',selector:'.title',kind:'text'},{key:'hint',selector:'.hint',kind:'text'},
+      {key:'action',selector:'button',kind:'instance',componentKey:'button'}]},
+    {key:'button',name:'Button',storyId:'sample--default',selector:'button',cssSelector:'button',font}]
+  await writeFile(join(project,'figma-components.json'),JSON.stringify(profile))
+  const [card]=await captureComponents(project,loadComponentProfile(project))
+  assert.deepEqual(card.layers.map(l=>[l.key,l.text]),[['title','Delivery'],['hint','Friday'],['action','Sent']])
+  assert.equal(card.layers[2].x,140)
+  profile.components[0].layers.pop()
+  await assert.rejects(captureComponents(project,profile),/unmapped child/)
+  console.log('keyed title, helper copy and nested control measured from the same rendered card')
   console.log('column capture verified real keyboard focus and held pointer in both themes')
 } finally { await rm(project, { recursive: true, force: true }) }

@@ -1,4 +1,5 @@
 import { decodeSnapshot, recordedSnapshot } from './recording.mjs'
+import { commonState, compareBase, comparePolicy, deletionReview, isAgreed, pullReceipt, readBase, recordPendingPull, reviewedRemoval, writeBase } from './three-way.mjs'
 import { preference } from './preference.mjs'
 import { execFileSync } from 'node:child_process'
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
@@ -7,7 +8,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { build, compileTokens, readCanonical, sortedStringify } from './compiler.mjs'
 import { canonicalNames, projectPath } from './profile.mjs'
 import { writeProjectFiles } from './files.mjs'
-import { createPlan, fromSnapshot, inspectResources, planWithLibraryStyles, refreshStyleFallbacks, tokenChanges, verifyReadback } from './exchange.mjs'
+import { verifySampleRefresh, createPlan, fromSnapshot, inspectResources, pendingSamplePlan, planWithLibraryStyles, refreshStyleFallbacks, tokenChanges, verifyReadback } from './exchange.mjs'
 
 function save(directory, name, value) {
   writeFileSync(join(directory, name), sortedStringify(value), { flag: 'wx', mode: 0o600 })
@@ -54,14 +55,58 @@ function pull(profile, directory, source, projection, compiled = compileTokens(p
   return changes
 }
 
-async function perform(action, profile, bridge, directory, side) {
+async function perform(action, profile, bridge, directory, side, options, tracked) {
   const source = readCanonical(profile)
   compileTokens(profile, source)
   const before = await bridge.snapshot()
   save(directory, 'before.json', recordedSnapshot(before))
   const projection = fromSnapshot(profile, before, source)
   save(directory, 'before.dtcg.json', projection.docs)
-  if (action === 'pull') return pull(profile, directory, source, projection)
+  const base = readBase(profile,before.fileKey)
+  tracked.active = Boolean(base)
+  let threeWay
+  if (base || action === 'baseline' || action === 'accept-deletions') {
+    const state = commonState(profile,before,source,projection)
+    const agreed = isAgreed(profile,before,source,projection,state)
+    // A successful read-only import can leave precisely its materialized sample updates
+    // pending. Any later local or native edit invalidates this continuation.
+    const pending = base?.pendingPull && isDeepStrictEqual(base.pendingPull,pullReceipt(source,before))
+    if (base) {
+      threeWay = deletionReview(profile,compareBase(base,state),before,source,state,options.componentProfiles)
+      if (pending) threeWay.pendingSampleRefresh = pendingSamplePlan(profile,before,source).styles.map(({id,kind,name}) => ({id,kind,name}))
+      save(directory,'three-way.json',threeWay)
+    }
+    const policy = pending ? 'figma' : base ? comparePolicy(threeWay,agreed) : 'default'
+    if (action === 'baseline') {
+      if (!agreed || policy === 'conflict') throw Error('Establish the common baseline from matching managed tokens and stable identities. Review the plan and reconcile first.')
+      if (!isDeepStrictEqual(await bridge.snapshot(),before)) throw Error('Figma changed while establishing the baseline')
+      checkSource(profile,source)
+      writeBase(profile,before,state)
+      return {status:'baselined',fileKey:before.fileKey,resources:Object.keys(state.rows).length}
+    }
+    if (action === 'accept-deletions') {
+      if (!base) throw Error('A common baseline and a reviewed deletion plan are required')
+      const {docs,removed} = reviewedRemoval(profile,options.review,threeWay,state,source)
+      const compiled = compileTokens(profile,docs)
+      if (!isDeepStrictEqual(await bridge.snapshot(),before)) throw Error('Figma changed after the reviewed deletion plan')
+      const changes = pull(profile,directory,source,{docs,skippedStyles:[]},compiled)
+      return {...changes,removed,status:'applied',fileKey:before.fileKey}
+    }
+    if (action !== 'plan') {
+      if (policy === 'conflict' || policy === 'decision' || (policy === 'code' && action === 'pull') ||
+          (policy === 'figma' && action === 'push') ||
+          (action === 'sync' && options.explicitSide && ['code','figma'].includes(policy) &&
+            options.explicitSide !== 'decision' && options.explicitSide !== policy)) {
+        return {fileKey:before.fileKey,status:policy === 'conflict' ? 'conflict' : 'decision',threeWay}
+      }
+      if (action === 'sync' && side !== 'decision' && (policy === 'code' || policy === 'figma')) side = policy
+    }
+  }
+  if (action === 'pull') {
+    const changes = pull(profile, directory, source, projection)
+    if (base && profile.figma.sampleNamespace) tracked.pull = pullReceipt(projection.docs,before)
+    return changes
+  }
 
   let plan
   let pushError
@@ -76,7 +121,7 @@ async function perform(action, profile, bridge, directory, side) {
     ? { variables: plan.variables.length, styles: plan.styles.length, cssOnly: plan.skipped, codeOnly: codeOnlyItems(plan) }
     : inspectResources(profile, before, source)
   const summary = { fileKey: before.fileKey, fileName: before.fileName, ...counts }
-  if (action === 'plan') return summary
+  if (action === 'plan') return { ...summary, ...(threeWay && {threeWay}) }
   if (action === 'sync') {
     const incoming = tokenChanges(source, projection.docs)
     const report = { ...summary, preference: side, incoming, codeOnly }
@@ -98,9 +143,21 @@ async function perform(action, profile, bridge, directory, side) {
     }
     if (side === 'figma') {
       if (!isDeepStrictEqual(await bridge.snapshot(), before)) throw Error('Figma changed before import. Retry sync.')
-      const changes = pull(profile, directory, source, projection)
+      let current = before, incoming = projection
+      const refresh = pendingSamplePlan(profile, before, projection.docs)
+      if (refresh.styles.length) {
+        compileTokens(profile, projection.docs)
+        save(directory, 'sample-refresh-plan.json', refresh)
+        checkSource(profile, source)
+        await bridge.apply(refresh, before)
+        current = await bridge.snapshot()
+        save(directory, 'after.json', recordedSnapshot(current))
+        verifySampleRefresh(before, current, refresh)
+        incoming = fromSnapshot(profile, current, projection.docs)
+      }
+      const changes = pull(profile, directory, source, incoming)
       let remaining
-      try { verifyReadback(profile, before, projection.docs) }
+      try { verifyReadback(profile, current, incoming.docs) }
       catch (error) { remaining = error.message }
       return { ...report, ...changes, remaining, status: codeOnly.length ? 'code-only' : remaining ? 'conflict' : 'imported' }
     }
@@ -145,10 +202,37 @@ async function perform(action, profile, bridge, directory, side) {
   return { ...summary, result, ...(action === 'sync' ? {status: summary.figmaOnly.length ? 'figma-only' : 'applied'} : {}) }
 }
 
-export async function syncProject(action, profile, bridge, override) {
-  if (!['plan', 'pull', 'push', 'sync'].includes(action)) throw Error('Unknown sync action: ' + action)
+export async function syncProject(action, profile, bridge, override, options = {}) {
+  if (!['plan', 'pull', 'push', 'sync', 'baseline', 'accept-deletions'].includes(action)) throw Error('Unknown sync action: ' + action)
   if (!bridge.status.connected) throw Error(bridge.status.reason || 'Desktop Bridge is disconnected')
-  return withRecord(action, profile, directory => perform(action, profile, bridge, directory, preference(override, profile.preference)))
+  return withRecord(action, profile, async directory => {
+    const tracked = {active:false}
+    const result = await perform(action, profile, bridge, directory, preference(override, profile.preference), {...options,explicitSide:override}, tracked)
+    if (!tracked.active || ['plan','baseline'].includes(action) || ['decision','conflict'].includes(result.status)) return result
+    // Only an independently observed agreement advances the next comparison's ancestor.
+    const source = readCanonical(profile)
+    const snapshot = await bridge.snapshot()
+    const base = readBase(profile,snapshot.fileKey)
+    const projection = fromSnapshot(profile,snapshot,source)
+    const state = commonState(profile,snapshot,source,projection)
+    if (isAgreed(profile,snapshot,source,projection,state) && comparePolicy(compareBase(base,state),true) === 'equal') {
+      checkSource(profile,source)
+      writeBase(profile,snapshot,state)
+    } else if (tracked.pull && isDeepStrictEqual(tracked.pull,pullReceipt(source,snapshot))) {
+      const refresh = pendingSamplePlan(profile,snapshot,source)
+      const edits = new Map(refresh.styles.map(edit => [edit.id,edit.value]))
+      if (edits.size) {
+        const refreshed = {...snapshot,samples:snapshot.samples.map(row =>
+          edits.has(row.id) ? {...row,value:edits.get(row.id)} : row)}
+        // All other native values and all canonical paths must already match.
+        if (isAgreed(profile,refreshed,source,projection,state)) {
+          checkSource(profile,source)
+          recordPendingPull(profile,base,tracked.pull)
+        }
+      }
+    }
+    return result
+  })
 }
 
 async function withRecord(action, profile, operation) {
@@ -187,6 +271,7 @@ export async function replaySnapshot(action, profile, record, expectedKey) {
   const file = { fileKey: snapshot.fileKey, fileName: snapshot.fileName }
   if (action === 'import') {
     return withRecord('replay-import', profile, directory => {
+      if (readBase(profile,snapshot.fileKey)) throw Error('Tracked projects require a live pull before modifying canonical tokens. Use replay diff or check offline.')
       save(directory, 'before.json', recordedSnapshot(snapshot))
       save(directory, 'before.dtcg.json', projection.docs)
       return { ...file, ...pull(profile, directory, source, projection, compiled) }

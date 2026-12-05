@@ -120,6 +120,7 @@
           },
           "additionalProperties": false
         },
+        "sampleNamespace": { "$ref": "#/$defs/text" },
         "libraryModes": {
           "type": "object",
           "additionalProperties": {

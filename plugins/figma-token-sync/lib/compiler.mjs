@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { externalReference } from './library-variables.mjs'
+import { compositeCSS, compositeTypes } from './composite-values.mjs'
 import { cssColor } from './color.mjs'
 import { validateStyleBinding, validateTextMetrics } from './style-bindings.mjs'
 import { canonicalNames, projectPath } from './profile.mjs'
@@ -73,6 +74,7 @@ export function normalizeFontWeight(value) {
 }
 
 function render(type, value, component) {
+  if (compositeTypes.has(type)) return compositeCSS(type, value, component)
   switch (type) {
     case 'color': return cssColor(value)
     case 'fontFamily': return families(value)
@@ -199,7 +201,7 @@ function compileTheme(profile, groups, theme) {
     const token = entries.get(path)
     resolving.add(path)
     let bound
-    function component(type, value, field) {
+    function component(type, value, field, literal = false) {
       if (bound.has(field)) {
         component(type, value) // Validate the portable DTCG fallback as well.
         return bound.get(field)
@@ -209,7 +211,7 @@ function compileTheme(profile, groups, theme) {
       if (!entries.has(target)) throw new Error('Missing alias target ' + target)
       if (entries.get(target).$type !== type) throw new Error('Alias type mismatch at ' + target)
       const concrete = formatted(target, false)
-      if (!useReferences) return concrete
+      if (literal || !useReferences) return concrete
       const name = cssName(target)
       return type === 'typography'
         ? { font: 'var(--' + name + ')', letterSpacing: 'var(--' + name + '-letter-spacing)' }
@@ -218,6 +220,13 @@ function compileTheme(profile, groups, theme) {
     try {
       bound = boundFields(path, token, useReferences)
       let result = component(token.$type, token.$value)
+      const slant = token.$extensions?.[profile.figma.figmaExtension]?.fontStyle
+      if (slant !== undefined) {
+        if (token.$type !== 'typography' || !object(token.$value) || !['normal', 'italic'].includes(slant)) {
+          throw Error('fontStyle requires an explicit typography composite and normal or italic')
+        }
+        if (slant === 'italic') result = { ...result, font: 'italic ' + result.font }
+      }
       const expression = token.$extensions?.[profile.figma.cssExtension]?.expression
       if (expression !== undefined) {
         // CSS-only responsive dimensions preserve a valid DTCG reference size for other tools.
@@ -251,7 +260,9 @@ function compileTheme(profile, groups, theme) {
       add(name + '-letter-spacing', declaration.letterSpacing, literal.letterSpacing)
     } else add(name, declaration, literal)
   }
-  return { css, values, overrides: new Set([...overrides.keys()].map(cssName)) }
+  const composites = Object.fromEntries([...entries].filter(([, token]) => compositeTypes.has(token.$type))
+    .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([path, token]) => [path, { $type: token.$type, $value: token.$value }]))
+  return { css, values, composites, overrides: new Set([...overrides.keys()].map(cssName)) }
 }
 
 export function compileTokens(profile, documents) {
@@ -268,7 +279,9 @@ export function compileTokens(profile, documents) {
   const resolved = { light: Object.fromEntries(light.values), dark: Object.fromEntries(dark.values) }
   const typescript = '// ' + notice + '\nexport const tokens = ' + JSON.stringify(resolved, null, 2) +
     ' as const\n\nexport type TokenTheme = keyof typeof tokens\nexport type TokenName<T extends TokenTheme = TokenTheme> = keyof (typeof tokens)[T]\n'
-  return { css, typescript }
+  const data = { light: light.composites, dark: dark.composites }
+  const typed = Object.keys(light.composites).length ? '\nexport const compositeTokens = ' + sortedStringify(data).trimEnd() + ' as const\n' : ''
+  return { css, typescript: typescript + typed }
 }
 
 export function build(profile, checkOnly = false) {

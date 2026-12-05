@@ -38,6 +38,13 @@
           },
           "adopt": {"type": "object", "additionalProperties": {"type": "string", "pattern": "^[0-9]+:[0-9]+$"}},
           "bindings": {"$ref": "#/$defs/bindings"},
+          "layers": {"type": "array", "minItems": 1, "items": {
+            "type": "object", "additionalProperties": false, "required": ["key", "selector", "kind"],
+            "properties": {"key": {"$ref": "#/$defs/key"}, "selector": {"$ref": "#/$defs/text"},
+              "kind": {"enum": ["text", "instance"]}, "componentKey": {"$ref": "#/$defs/key"},
+              "font": {"type":"object","required":["family","style"],"additionalProperties":false,
+                "properties":{"family":{"$ref":"#/$defs/text"},"style":{"$ref":"#/$defs/text"}}}}
+          }},
           "cssSelector": {"$ref": "#/$defs/text"},
           "variants": {
             "type": "object",
@@ -88,7 +95,7 @@
                     "bindings": {"$ref": "#/$defs/bindings"},
                     "unbind": {
                       "type": "array",
-                      "items": {"enum": ["fill", "ink", "radius", "padX", "padY", "gap", "fontSize", "lineHeight"]},
+                      "items": {"enum": ["fill", "ink", "radius", "padX", "padY", "gap", "fontSize", "lineHeight", "opacity"]},
                       "uniqueItems": true
                     }
                   }
@@ -108,6 +115,7 @@
         "state": {"$ref": "#/$defs/text"},
         "css": {"$ref": "#/$defs/text"},
         "build": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/text"}},
+        "numberVariables": {"type":"object","additionalProperties":{"type":"object","additionalProperties":{"type":"string","pattern":"^--[a-zA-Z_][a-zA-Z0-9_-]*$"}}},
         "dimensionVariables": {
           "type": "object",
           "additionalProperties": {
@@ -140,6 +148,7 @@
         "padX": {"$ref": "#/$defs/binding"},
         "padY": {"$ref": "#/$defs/binding"},
         "gap": {"$ref": "#/$defs/binding"},
+        "opacity": {"$ref": "#/$defs/binding"},
         "fontSize": {"$ref": "#/$defs/binding"},
         "lineHeight": {"$ref": "#/$defs/binding"}
       }

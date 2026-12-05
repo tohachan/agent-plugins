@@ -26,10 +26,10 @@ export async function prepareStyles(figma, plans, fontWeight, variableFor, exist
       for (const family of plan.families) {
         const candidates = fonts.map(f => f.fontName).filter(f =>
           f.family.toLowerCase().replace(/[ -]/g, '') === family.toLowerCase().replace(/[ -]/g, ''))
-        face = candidates.find(f => fontWeight(f.style) === plan.weight)
+        face = candidates.find(f => fontWeight(f.style) === plan.weight && /italic$/i.test(f.style) === Boolean(plan.italic))
         if (face) break
       }
-      if (!face) throw new Error('Missing font for ' + plan.name + ': ' + plan.families.join(', ') + ' at weight ' + plan.weight)
+      if (!face) throw new Error('Missing font for ' + plan.name + ': ' + plan.families.join(', ') + ' at weight ' + plan.weight + (plan.italic ? ' italic' : ' upright'))
       fields.fontName = face
       await figma.loadFontAsync(face)
       if (style && !equal(style.fontName, face)) await figma.loadFontAsync(style.fontName)

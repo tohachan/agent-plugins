@@ -158,3 +158,21 @@ test('imports a changed border, shadow, focus ring, column alignment and line-he
     'outline: 3px solid #345678','outline-offset: 2px','flex-direction: column','align-items: flex-end',
     'line-height: var(--leading)','row-gap: 9px']) assert.ok(css.includes(declaration),css)
 })
+
+test('imports composition copy and local numeric opacity independently of selectors from the design document', () => {
+  const model={key:'header',cssSelector:'.header',opacity:.72,layers:[{key:'description',kind:'text',selector:'.hint'}]}
+  const badge={key:'badge',cssSelector:'.badge',opacity:.72}
+  const rows=[{key:'header',nodeId:'master',status:'different',differences:['layer.description.text','layer.description.ink'],
+    details:[{field:'layer.description.text',layerKey:'description',property:'text',figma:'Changed <b>copy</b>'},
+      {field:'layer.description.ink',layerKey:'description',property:'ink',figma:'#332211'}]},
+    {key:'badge',nodeId:'child',status:'different',differences:['opacity.binding','opacity'],
+      details:[{field:'opacity.binding',figma:'ID',figmaBinding:['Alpha','muted']},{field:'opacity',figma:.54}]}]
+  const {state,unresolved}=importAppearance({components:rows},[model,badge],{},undefined,undefined,{Alpha:{muted:'--alpha-muted'}})
+  assert.deepEqual(unresolved,[])
+  assert.equal(state.header.layers.description.text,'Changed <b>copy</b>')
+  assert.deepEqual(state.badge.bindings.opacity,['Alpha','muted'])
+  const css=renderAppearance([model,badge],state)
+  assert.match(css,/\.header \.hint \{\n  color: #332211;/)
+  assert.match(css,/opacity: calc\(var\(--alpha-muted\) \/ 100\)/)
+  assert.ok(!css.includes('<b>'))
+})

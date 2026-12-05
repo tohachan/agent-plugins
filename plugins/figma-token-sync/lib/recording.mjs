@@ -42,6 +42,16 @@ export function decodeSnapshot(record, expectedKey) {
       throw Error('Invalid recorded variable ' + variable.name)
     }
   }
+  if (snapshot.samples !== undefined || snapshot.sampleNamespace !== undefined) {
+    if (!text(snapshot.sampleNamespace) || !Array.isArray(snapshot.samples)) throw Error('Invalid recorded canvas sample namespace')
+    const ids = new Set(), paths = new Set()
+    for (const row of snapshot.samples) {
+      if (!object(row) || !text(row.id) || ids.has(row.id) || !text(row.name) || paths.has(row.name) ||
+          !['gradient', 'border'].includes(row.kind) || row.value == null) throw Error('Invalid or duplicate recorded token sample')
+      ids.add(row.id)
+      paths.add(row.name)
+    }
+  }
   if (snapshot.externalVariables !== undefined) {
     if (!Array.isArray(snapshot.externalVariables)) throw Error('Expected snapshot.externalVariables array')
     const ids = new Set(snapshot.variables.map(v => v.id))

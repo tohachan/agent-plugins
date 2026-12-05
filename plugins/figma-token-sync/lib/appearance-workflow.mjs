@@ -25,7 +25,7 @@ export async function reconcileAppearance(bridge, action, profile, models, captu
     ...before, status: 'conflict', preference: side,
     reason: before.status === 'conflict' ? 'Resolve ownership, structure or token conflicts first' : 'Configure appearance paths and build command to import Figma changes',
   }
-  const { state, unresolved } = importAppearance(before, beforeModels, previous, profile.appearance.colorVariables, profile.appearance.dimensionVariables)
+  const { state, unresolved } = importAppearance(before, beforeModels, previous, profile.appearance.colorVariables, profile.appearance.dimensionVariables, profile.appearance.numberVariables)
   if (unresolved.length) return { ...before, preference: side, status: 'conflict', unresolved }
   const { css, state: stateFile, build } = profile.appearance
   const statePath = projectPath(profile, stateFile), cssPath = projectPath(profile, css)

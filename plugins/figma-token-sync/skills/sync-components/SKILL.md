@@ -19,3 +19,5 @@ A shared palette uses the mode selections in the component profile. Compare the 
 The optional shared `figma-sync.json` accepts `{"preference":"figma"}`, `"code"` or `"decision"` as the preference value. A domain profile overrides the shared setting; a `sync --prefer` argument overrides both. See the [README and supported appearance fields](../../README.md#on-demand-sync-and-conflict-preference).
 
 For vertical Auto Layout, stroke, shadow, keyboard focus, held-pointer active states or line-height rebinds, read [component geometry, states and bindings](../../docs/component-sync.md). Compare the actual variant in each configured theme and inspect a second push for unchanged IDs and properties.
+
+For a multi-text card, inspect the profile’s keyed text and instance layers, their child master story, and the consumer’s use of appearance JSON in its runtime copy. Verify the same child IDs and any designer-owned overrides after both directions. For an opacity binding, compare the percentage token (0–100) with the computed CSS/native value (0–1) and use `appearance.numberVariables` for rebindings. [Composition and opacity workflows](../../docs/component-sync.md)

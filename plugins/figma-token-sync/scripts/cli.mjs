@@ -9,17 +9,19 @@ import { replaySnapshot, syncProject } from '../lib/workflow.mjs'
 
 const usage = [
   'node scripts/cli.mjs <build|check|status|plan|pull|push|sync> --project DIR [--profile relative.json] [--file-key KEY] [--prefer figma|code|decision]',
+  'node scripts/cli.mjs baseline --project DIR --file-key KEY',
+  'node scripts/cli.mjs accept-deletions --project DIR --file-key KEY --review RECORD/three-way.json',
   'node scripts/cli.mjs libraries --project DIR [--file-key KEY] [--collection-key PUBLISHED_KEY]',
   'node scripts/cli.mjs init --project DIR [--profile relative.json] [--bridge-entry PATH]',
   'node scripts/cli.mjs replay <diff|check|import> --snapshot FILE --project DIR [--profile relative.json] [--file-key KEY]',
 ].join('\n')
-const commands = ['init', 'replay', 'libraries', 'build', 'check', 'status', 'plan', 'pull', 'push', 'sync']
+const commands = ['baseline', 'accept-deletions', 'init', 'replay', 'libraries', 'build', 'check', 'status', 'plan', 'pull', 'push', 'sync']
 
 function options(args) {
   const { values, positionals } = parseArgs({
     args, allowPositionals: true,
     options: { project: { type: 'string' }, profile: { type: 'string' }, 'file-key': { type: 'string' }, prefer: { type: 'string' },
-      snapshot: { type: 'string' }, 'collection-key': { type: 'string' }, 'bridge-entry': { type: 'string' } },
+      'components-profile': {type:'string',multiple:true}, review: { type: 'string' }, snapshot: { type: 'string' }, 'collection-key': { type: 'string' }, 'bridge-entry': { type: 'string' } },
   })
   const [action, replayAction] = positionals
   if (action === 'replay' && (!values.snapshot || !['diff', 'check', 'import'].includes(replayAction))) throw Error(usage)
@@ -27,9 +29,11 @@ function options(args) {
   if (action !== 'replay' && values.snapshot) throw Error('--snapshot applies to replay')
   if (action !== 'init' && values['bridge-entry']) throw Error('--bridge-entry applies to init')
   if (positionals.length !== (action === 'replay' ? 2 : 1) || !commands.includes(action) || !values.project?.trim()) throw Error(usage)
-  if (Object.values(values).some(value => !value.trim())) throw Error('Expected a nonempty option value')
+  if (Object.values(values).flat().some(value => !value.trim())) throw Error('Expected a nonempty option value')
   if (['init', 'build', 'check'].includes(action) && values['file-key']) throw Error('--file-key applies to bridge and replay commands')
-  if (action === 'sync' && !values['file-key']) throw Error('sync requires --file-key KEY')
+  if (['sync','baseline','accept-deletions'].includes(action) && !values['file-key']) throw Error(action + ' requires --file-key KEY')
+  if ((action === 'accept-deletions') !== Boolean(values.review)) throw Error('Use --review RECORD/three-way.json with accept-deletions')
+  if (values['components-profile'] && !['plan','accept-deletions'].includes(action)) throw Error('Use --components-profile with plan or accept-deletions')
   if (values.prefer && (action !== 'sync' || !['figma', 'code', 'decision'].includes(values.prefer))) throw Error('Use --prefer figma|code|decision with sync')
   return { action, replayAction, ...values }
 }
@@ -55,7 +59,7 @@ async function main() {
     result = await withBridge(profile, async bridge => {
       if (opts.action === 'libraries') return bridge.libraries(opts['collection-key'])
       if (opts.action === 'status') return bridge.status
-      return syncProject(opts.action, profile, bridge, opts.prefer)
+      return syncProject(opts.action, profile, bridge, opts.prefer, {review:opts.review,componentProfiles:opts['components-profile']})
     }, opts['file-key'])
     if (opts.action === 'status' && !result.connected) process.exitCode = 1
   }

@@ -42,7 +42,7 @@
       },
       "category": "Developer Tools",
       "description": "Compile design tokens, synchronize local Figma variables and styles, and synchronize profiled Storybook variants with editable Figma components through Desktop Bridge.",
-      "version": "0.6.0"
+      "version": "0.7.0"
     }
   ]
 }

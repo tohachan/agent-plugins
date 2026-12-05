@@ -3,6 +3,7 @@ import { readFile, realpath } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 
+import { measureComposition } from './component-composition.mjs'
 import { expandVariants } from './component-variants.mjs'
 
 const origin = 'http://127.0.0.1:4173'
@@ -251,6 +252,17 @@ export async function captureComponents(projectRoot, profile) {
           getComputedStyle(element).backgroundColor
           await Promise.all(element.getAnimations().filter(a => a instanceof CSSTransition).map(a => a.finished))
         })
+        if (spec.layers) {
+          const layers=spec.layers.map(l => l.kind === 'text' ? {...l,font:l.font || spec.font} : l)
+          for (const l of layers.filter(l=>l.kind==='text')) await verifyLabelFace(page, spec.selector+' '+l.selector, l.font)
+          const result=await target.evaluate(measureComposition,layers)
+          for (const l of result.layers.filter(l=>l.kind==='instance')) {
+            const child=profile.components.find(c=>c.key===l.componentKey)
+            await verifyLabelFace(page,spec.selector+' '+l.selector,child.font)
+            l.appearance=await target.locator(l.selector).evaluate(measure)
+          }
+          return result
+        }
         await verifyLabelFace(page, spec.selector, spec.font)
         return await target.evaluate(measure)
       } catch (error) {
@@ -264,6 +276,17 @@ export async function captureComponents(projectRoot, profile) {
         const model = spec.iconStoryId ? withOptionalIcon(base, await readStory(spec.iconStoryId, spec, entry)) : base
         models.push({ ...entry, font: spec.font, ...model })
       }
+    }
+    for (const m of models.filter(model=>model.layers)) for (const layer of m.layers.filter(l=>l.kind==='instance')) {
+      const target=models.find(model=>model.key===layer.componentKey)
+      // Instance ownership covers its box and Label. Detect differences in the rendered
+      // child appearance before creating an instance which cannot reproduce the story.
+      for (const [field,value] of Object.entries(layer.appearance)) {
+        if (!['label','width','height'].includes(field) && !isDeepStrictEqual(value,target[field])) {
+          throw Error(m.key + '/' + layer.key + ': nested story differs from child master in ' + field)
+        }
+      }
+      delete layer.appearance
     }
     return models
   } finally { await browser.close() }

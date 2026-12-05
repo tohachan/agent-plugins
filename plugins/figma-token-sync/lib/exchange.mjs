@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import { externalReference, libraryFallback } from './library-variables.mjs'
+import { canvasTypes, compositeTypes } from './composite-values.mjs'
 import { px, rgba, sameVariableValue } from './color.mjs'
 import { normalizeFontWeight } from './compiler.mjs'
 import { physicalStyleBindings, validateNativeLineHeight, validateStyleBinding, validateTextMetrics } from './style-bindings.mjs'
@@ -12,7 +13,7 @@ const dim = (value, settings) => value.value * (value.unit === 'rem' ? settings.
 const time = value => value.value * (value.unit === 's' ? 1000 : 1)
 const family = value => Array.isArray(value) ? value : [value]
 const dimensions = new Set(['WIDTH_HEIGHT', 'GAP', 'CORNER_RADIUS', 'FONT_SIZE', 'STROKE_FLOAT', 'LETTER_SPACING'])
-const skipCSS = (token, settings) => token?.$extensions?.[settings.cssExtension]?.expression
+const skipCSS = (token, settings) => (compositeTypes.has(token?.$type) && !(settings.sampleNamespace && canvasTypes.has(token.$type))) || token?.$extensions?.[settings.cssExtension]?.expression
 const names = (a, b) => JSON.stringify([a, b])
 const dtColor = value => {
   if (value.colorSpace !== 'srgb') throw new Error('Figma sync requires sRGB')
@@ -125,6 +126,124 @@ function projected(type, value, settings) {
     case 'fontWeight': return normalizeFontWeight(value)
     case 'number': return value
     default: throw new Error('Unsupported Figma variable type ' + type)
+  }
+}
+
+function italicFace(token, index, settings) {
+  // Resolve the face attached to a whole-typography alias alongside its composite value.
+  if (!token) return false
+  const seen = new Set()
+  while (matchRef(token.$value)) {
+    if (seen.has(token)) throw Error('Cyclic typography alias')
+    seen.add(token)
+    token = index.locate('typography', matchRef(token.$value)).token
+  }
+  return token.$extensions?.[settings.figmaExtension]?.fontStyle === 'italic'
+}
+
+function sampleValue(type, value, settings) {
+  if (type === 'border') {
+    if (value.style !== 'solid') throw Error('Figma token samples support solid borders')
+    return { width: px(dim(value.width, settings)), style: 'solid', color: rgba(dtColor(value.color)) }
+  }
+  return value.map(stop => ({ color: rgba(dtColor(stop.color)), position: Math.max(0, Math.min(1, stop.position)) }))
+}
+
+function sampleRows(snapshot, settings) {
+  if (!settings.sampleNamespace) return []
+  if (snapshot.sampleNamespace !== settings.sampleNamespace || !Array.isArray(snapshot.samples)) {
+    throw Error('Snapshot does not contain the configured sample namespace ' + settings.sampleNamespace)
+  }
+  return snapshot.samples
+}
+
+// Compare each editable field independently, preserving aliases and units whose native value survived.
+function importSamples(docs, snapshot, settings, prior) {
+  const rows = sampleRows(snapshot, settings)
+  if (!rows.length) return
+  for (const row of rows) {
+    const keys = row.name.split('.')
+    if (!keys.every(k => /^[a-zA-Z0-9][\w-]*$/.test(k) && !['__proto__', 'constructor', 'prototype'].includes(k))) {
+      throw Error('Invalid sample token path ' + row.name)
+    }
+    let group = docs.primitives
+    for (const k of keys.slice(0, -1)) {
+      if (!Object.hasOwn(group, k)) group[k] = {}
+      group = group[k]
+      if (Object.hasOwn(group, '$value')) throw Error('Sample token/group collision at ' + row.name)
+    }
+    const leaf = keys.at(-1)
+    if (!Object.hasOwn(group, leaf)) group[leaf] = { $type: row.kind, $value: structuredClone(row.value), $description: '' }
+    if (!Object.hasOwn(group[leaf], '$value')) throw Error('Sample token/group collision at ' + row.name)
+  }
+  const index = catalog(docs)
+  const observed = structuredClone(docs)
+  const rowFor = (doc, name) => name.split('.').reduce((v, key) => v && Object.hasOwn(v, key) ? v[key] : undefined, doc.primitives)
+  for (const row of rows) {
+    const token = rowFor(observed, row.name)
+    if (index.all.get('primitives').get(row.name)?.$type !== row.kind) throw Error('Sample type differs at ' + row.name)
+    token.$value = row.value
+  }
+  const targets = catalog(observed)
+  const source = catalog(prior)
+  for (const row of rows) {
+    const token = rowFor(docs, row.name)
+    const raw = token.$value
+    const materialized = resolve(raw, 'primitives', targets)
+    // A referenced variable may have changed since this rectangle was last painted.
+    // Trust both the pre-import projection and the freshly observed upstream targets.
+    const alternatives = [sampleValue(row.kind, materialized, settings)]
+    const previous = rowFor(prior, row.name)
+    if (previous) alternatives.push(sampleValue(row.kind, resolve(raw, 'primitives', source), settings))
+    const saved = previous?.$extensions?.[settings.figmaExtension]?.sampleFallback
+    if (saved?.fileKey === snapshot.fileKey && saved.nodeId === row.id && isDeepStrictEqual(saved.template, raw)) {
+      alternatives.push(saved.value)
+    }
+    if (alternatives.some(value => equivalent(value, row.value))) continue
+    const template = matchRef(raw) ? materialized : raw
+    const fields = (original, choices, actual) => Object.fromEntries(Object.entries(actual).map(([key, value]) => {
+      const keep = original && choices.some(choice => choice && equivalent(choice[key], value))
+      return [key, keep ? original[key] : value]
+    }))
+    token.$value = row.kind === 'border' ? fields(template, alternatives, row.value) :
+      row.value.map((stop, i) => fields(template[i], alternatives.map(stops => stops?.[i]), stop))
+  }
+  const result = catalog(docs)
+  for (const row of rows) {
+    const token = rowFor(docs, row.name)
+    const current = sampleValue(row.kind, resolve(token.$value, 'primitives', result), settings)
+    const fallback = equivalent(current, row.value) ? {} : { fileKey: snapshot.fileKey, nodeId: row.id, template: token.$value, value: row.value }
+    setStyleExtension(token, settings, 'sampleFallback', fallback)
+  }
+}
+
+// Only materializations left stale by imported aliases are eligible. Never create a sample here.
+export function pendingSamplePlan(profile, snapshot, docs) {
+  const settings = profile.figma
+  const index = catalog(docs)
+  const styles = []
+  for (const row of sampleRows(snapshot, settings)) {
+    const token = index.all.get('primitives').get(row.name)
+    const fallback = token?.$extensions?.[settings.figmaExtension]?.sampleFallback
+    if (!fallback || fallback.fileKey !== snapshot.fileKey || fallback.nodeId !== row.id || !equivalent(fallback.value, row.value)) continue
+    const value = sampleValue(row.kind, resolve(token.$value, 'primitives', index), settings)
+    if (!equivalent(row.value, value)) styles.push({ kind: row.kind, name: row.name, id: row.id, value })
+  }
+  return { fileKey: snapshot.fileKey, sampleNamespace: settings.sampleNamespace, styles, variables: [] }
+}
+
+export function verifySampleRefresh(before, after, refresh) {
+  if (!isDeepStrictEqual({ ...after, samples: before.samples }, before) || before.samples.length !== after.samples?.length) {
+    throw Error('Figma changed while refreshing token samples. Retry sync.')
+  }
+  const observed = new Map(after.samples.map(row => [row.id, row]))
+  const edits = new Map(refresh.styles.map(row => [row.id, row]))
+  for (const original of before.samples) {
+    const row = observed.get(original.id), edit = edits.get(original.id)
+    if (!row || row.name !== original.name || row.kind !== original.kind ||
+        (edit ? !equivalent(row.value, edit.value) : !isDeepStrictEqual(row, original))) {
+      throw Error('Figma read-back differs at token sample ' + original.name)
+    }
   }
 }
 
@@ -275,6 +394,15 @@ export function refreshStyleFallbacks(profile, source, snapshot) {
   for (const section of Object.keys(styleKinds)) {
     for (const token of index.all.get(section).values()) refreshStyleValue(token, index, profile.figma)
   }
+  if (snapshot?.samples) {
+    for (const row of sampleRows(snapshot, profile.figma)) {
+      const token = row.name.split('.').reduce((v, key) => v?.[key], docs.primitives)
+      if (token?.$extensions?.[profile.figma.figmaExtension]?.sampleFallback &&
+          equivalent(row.value, sampleValue(row.kind, resolve(token.$value, 'primitives', index), profile.figma))) {
+        setStyleExtension(token, profile.figma, 'sampleFallback', {})
+      }
+    }
+  }
   return docs
 }
 
@@ -320,7 +448,10 @@ export function inspectResources({ figma: settings }, snapshot, docs) {
         continue
       }
       const name = sourceName(path, token, settings)
-      if (Object.hasOwn(styleKinds, section)) {
+      if (canvasTypes.has(token.$type)) {
+        styles++
+        if (!sampleRows(snapshot, settings).some(row => row.name === path && row.kind === token.$type)) missing.add(token.$type + '/' + path)
+      } else if (Object.hasOwn(styleKinds, section)) {
         if (!managedStyle(settings, section, name)) continue
         styles++
         const local = section === 'typography' ? snapshot.textStyles : snapshot.effectStyles
@@ -346,6 +477,13 @@ export function createPlan({ figma: settings }, snapshot, docs) {
     for (const [path, token] of tokens) {
       const name = sourceName(path, token, settings)
       if (skipCSS(token, settings)) { skipped.push(path); continue }
+      if (canvasTypes.has(token.$type)) {
+        if (section !== 'primitives' || token.$extensions?.[settings.figmaExtension]?.name) throw Error('Canvas samples use their primitives token path: ' + path)
+        const row = sampleRows(snapshot, settings).find(r => r.name === path)
+        if (row && row.kind !== token.$type) throw Error('Sample type differs at ' + path)
+        styles.push({ kind: token.$type, name: path, id: row?.id, value: sampleValue(token.$type, resolve(token.$value, section, index), settings) })
+        continue
+      }
       if (typeof name !== 'string' || !name.trim() || owned.has(name)) throw new Error('Invalid or duplicate Figma name in ' + section + ': ' + name)
       owned.add(name)
       if (Object.hasOwn(styleKinds, section)) {
@@ -362,6 +500,7 @@ export function createPlan({ figma: settings }, snapshot, docs) {
           throw new Error('Unsupported fields in managed style ' + name)
         }
         const plan = stylePlan(section, resolve(token.$value, section, index), settings)
+        if (section === 'typography' && italicFace(token, index, settings)) plan.italic = true
         projectStyleBindings(plan, token, section, index, settings, byPath, name)
         plan.fields.description = token.$description ?? ''
         styles.push({ name, kind: styleKinds[section], id: matches[0]?.id, ...plan })
@@ -400,7 +539,7 @@ export function createPlan({ figma: settings }, snapshot, docs) {
       throw new Error('Shared collection requires matching Figma variable names in both color documents')
     }
   }
-  return { fileKey: snapshot.fileKey, variables, styles, skipped, ...(settings.libraryModes && { libraryModes: settings.libraryModes }) }
+  return { fileKey: snapshot.fileKey, variables, styles, skipped, ...(settings.sampleNamespace && { sampleNamespace: settings.sampleNamespace }), ...(settings.libraryModes && { libraryModes: settings.libraryModes }) }
 }
 
 // Composite styles can involve conversions such as percent line heights and unit scaling.
@@ -581,6 +720,7 @@ export function fromSnapshot({ figma: settings }, snapshot, source) {
     }
     token.$description = v.description ?? ''
   }
+  importSamples(docs, snapshot, settings, source)
   const current = catalog(docs)
   const skippedStyles = []
   const imports = []
@@ -615,6 +755,7 @@ export function fromSnapshot({ figma: settings }, snapshot, source) {
       const { token } = location(docs[section], style.name, current.all.get(section), settings)
       const { token: observedToken } = location(observedDocs[section], style.name, observedIndex.all.get(section), settings)
       observedToken.$value = observed
+      if (text) setStyleExtension(observedToken, settings, 'fontStyle', /italic$/i.test(style.fontName.style) ? 'italic' : {})
       imports.push({ token, section, style, observed, records })
     }
   }
@@ -634,6 +775,16 @@ export function fromSnapshot({ figma: settings }, snapshot, source) {
     const options = raw === undefined ? [] : [index, current, withObservedStyles].map(idx => resolve(raw, section, idx))
     token.$value = mergeStyle(section, raw, observed, options, settings)
     mergeStyleBindings(token, observed, records, section, withObservedStyles, settings)
+    if (section === 'typography') {
+      const italic = /italic$/i.test(style.fontName.style)
+      if (matchRef(token.$value) && italic !== italicFace(token, withObservedStyles, settings)) {
+        token.$value = structuredClone(observed)
+      }
+      if (!matchRef(token.$value)) {
+        const normal = token.$extensions?.[settings.figmaExtension]?.fontStyle === 'normal'
+        setStyleExtension(token, settings, 'fontStyle', italic ? 'italic' : normal ? 'normal' : {})
+      }
+    }
     if (raw === undefined) token.$type = styleKinds[section]
     token.$description = style.description ?? ''
   }
@@ -694,6 +845,11 @@ export function verifyReadback(profile, snapshot, source, originalPlan) {
     }
   }
   for (const style of plan.styles) {
+    if (canvasTypes.has(style.kind)) {
+      const row = sampleRows(snapshot, profile.figma).find(r => r.name === style.name)
+      if (!row || row.kind !== style.kind || !equivalent(row.value, style.value)) throw Error('Figma read-back differs at token sample ' + style.name)
+      continue
+    }
     const text = style.kind === 'typography'
     const row = (text ? snapshot.textStyles : snapshot.effectStyles).find(s => s.id === style.id)
     const actual = row && (text ? typography(row) : shadows(row))
@@ -719,7 +875,7 @@ export function verifyReadback(profile, snapshot, source, originalPlan) {
         projected.fields.effects[i].color = style.fields.effects[i].color
       }
     }
-    const matchingFont = !text || (style.weight === projected.weight &&
+    const matchingFont = !text || (Boolean(style.italic) === /italic$/i.test(row.fontName.style) && style.weight === projected.weight &&
       style.families.some(f => normalizedFamily(f) === normalizedFamily(actual.fontFamily)))
     if (!matchingFont || !equivalent(style.fields, projected.fields)) throw new Error('Figma read-back differs at style ' + style.name)
   }

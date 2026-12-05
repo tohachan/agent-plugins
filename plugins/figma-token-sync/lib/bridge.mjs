@@ -66,7 +66,7 @@ export async function withBridge(profile, callback, expectedKey) {
         return execute(`return (${libraryCatalog})(figma, ${JSON.stringify(collectionKey)}, ${libraryRequest})`)
       },
       async snapshot() {
-        const result = await execute(snapshotCode(Object.values(profile.figma?.collections ?? {})))
+        const result = await execute(snapshotCode(Object.values(profile.figma?.collections ?? {}), profile.figma?.sampleNamespace))
         if (result?.fileKey !== initial.fileKey) throw new Error('Snapshot file differs from connected file')
         return result
       },
