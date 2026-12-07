@@ -6,7 +6,7 @@ Profile validation checks configuration as data. The commands in a profile descr
 | --- | --- | --- |
 | architecture | Static layer direction, public entries and composition in supported JS/TS source | Trace a real caller and ownership; explicitly map workspace packages and other source formats. |
 | typescript | Explicit boundary types and scoped type exceptions | Run the compiler against all supported callers. |
-| ui | Configured JSX primitives, labeled controls and selected lint plugins | Exercise keyboard, focus, submitted values and supported catalog variants, optionally using the [rendered example](../skills/testing/references/rendered-states/README.md). |
+| ui | Configured JSX primitives, labeled controls and selected lint plugins; opt-in [React component count and physical line budgets](README.md#component-files) | Exercise keyboard, focus, submitted values and supported catalog variants, optionally using the [rendered example](../skills/testing/references/rendered-states/README.md). |
 | tokens | Fixed values in supported JSX styles/classes; opt-in [CSS declarations](styles.mjs) | Validate actual themes, CSS and computed contrast on rendered states. |
 | i18n | Literal JSX copy and accessible names; opt-in [JSON key, interpolation, cardinal plural and rendered RTL direction checks](dictionaries.mjs) | Exercise dictionaries, interpolation and any supported plural or RTL behavior using the locale engine. |
 | routes | Registry-to-case coverage for the supported route entry shape | Adapt the real router and verify navigation including dynamic URLs. |

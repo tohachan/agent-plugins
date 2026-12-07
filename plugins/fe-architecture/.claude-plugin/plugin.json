@@ -1,6 +1,6 @@
 {
   "name": "fe-architecture",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Apply project-selected frontend architecture, UI, service and verification rules through twelve skills and configurable checks.",
   "license": "MIT",
   "keywords": [

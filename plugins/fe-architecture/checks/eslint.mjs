@@ -2,6 +2,8 @@ import { globSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, matchesGlob } from 'node:path';
 import { resolveChecks } from './profile.mjs';
+import { componentEntry } from './components.mjs';
+import componentFiles from './rules/component-files.mjs';
 import layerImports from './rules/layer-imports.mjs';
 import sharedUi from './rules/shared-ui.mjs';
 import designTokens from './rules/design-tokens.mjs';
@@ -11,7 +13,7 @@ import { apiContracts, helperSpec, typeExceptions } from './rules/module-contrac
 const plugin = { rules: {
   'layer-imports': layerImports, 'shared-ui': sharedUi, 'design-tokens': designTokens,
   'localized-jsx': localizedJsx, 'api-contracts': apiContracts, 'helper-spec': helperSpec,
-  'type-exceptions': typeExceptions,
+  'type-exceptions': typeExceptions, 'component-files': componentFiles,
 } };
 
 export function createLintConfig(profile, { projectRoot, dependencyRoot = projectRoot }) {
@@ -76,6 +78,8 @@ export function createLintConfig(profile, { projectRoot, dependencyRoot = projec
         'no-restricted-globals': ['error', { globals: confirm, checkGlobalObject: true }],
       }) },
     });
+    const components = componentEntry(profile, settings);
+    if (components) config.push(components);
     if (settings.jsxAccessibility) {
       const a11y = require('eslint-plugin-jsx-a11y');
       config.push({ files: ['**/*.' + jsx], plugins: { 'jsx-a11y': a11y }, rules: a11y.flatConfigs.recommended.rules });

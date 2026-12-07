@@ -11,6 +11,8 @@ Use each section only for an applicable active module (architecture, routes, ssr
 
 Trace a representative change through a real caller before choosing an owner. For a routed action, start at the route registry, follow its page module and the named public import to the feature that owns the action. Read the affected slice guide when `slice-docs` is active.
 
+When adding a component with `ui` enabled, follow the [component creation procedure](../ui/component-creation.md) before writing its files.
+
 ## Ownership and public imports
 
 For a layered `architecture` profile, read the configured layer order, aliases and slice roots. A full Feature-Sliced Design mapping uses the following ownership.

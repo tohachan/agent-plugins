@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0
+
+- Use role-specific component generators and templates during ordinary UI work. Create and exercise a reusable consumer-owned template when the package has none.
+- Enforce an optional one-component-per-file policy and physical line budget in React source. Profiles can name the parts and line budgets of specific compound modules. Existing profiles keep their previous lint behavior.
+
 ## 0.3.0
 
 - Preview, apply and check a project-owned instruction block for Codex and Claude. Existing profiles remain valid. Optional technology bindings select the React and query integrations explicitly.

@@ -29,7 +29,7 @@
       },
       "category": "Developer Tools",
       "description": "Apply project-selected frontend architecture, UI, service and verification rules through twelve skills and configurable checks.",
-      "version": "0.3.0"
+      "version": "0.4.0"
     },
     {
       "name": "figma-token-sync",

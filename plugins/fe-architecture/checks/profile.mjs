@@ -39,6 +39,16 @@ export function resolveChecks(profile, projectRoot) {
     directory(guide, 'settings.ui.designGuide');
     if (!/\.md$/i.test(guide) || /[\x00-\x1f:#]/.test(guide)) throw new Error('settings.ui.designGuide must name a project-relative Markdown file');
   }
+  const policy = profile.settings?.ui?.componentFiles;
+  for (const [file, exception] of Object.entries(policy?.exceptions ?? {})) {
+    directory(file, 'componentFiles exception');
+    if (file.includes(':') || file.split('/').includes('.') || !path.extname(file)) {
+      throw new Error('componentFiles exceptions must name exact project-relative files: ' + file);
+    }
+    if (!exception.maxLines && !exception.components?.length) {
+      throw new Error('Specify the component names or line limit for ' + file);
+    }
+  }
   const entry = profile.settings?.architecture?.publicEntry ?? 'index.ts';
   if (!/^[A-Za-z0-9_-]+(?:\.[cm]?[jt]sx?)?$/.test(entry)) throw new Error('publicEntry must name a single JS or TS entry module');
   const entryStem = entry.replace(/\.[cm]?[jt]sx?$/, '');
@@ -89,5 +99,5 @@ export function resolveChecks(profile, projectRoot) {
   controls.select = { ...defaults.controls.select, ...controls.select };
   boolean(controls.select.multiple, 'select.multiple');
   boolean(controls.select.listbox, 'select.listbox');
-  return { ...checks, projectRoot, entryStem, source: path.resolve(projectRoot, checks.sourceDir), controls, aliases };
+  return { ...checks, projectRoot, entryStem, componentFiles: policy, source: path.resolve(projectRoot, checks.sourceDir), controls, aliases };
 }
