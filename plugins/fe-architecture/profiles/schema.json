@@ -65,7 +65,23 @@
             "iconLibrary": {"type": "string", "minLength": 1},
             "formOwnsDraft": {"type": "boolean"},
             "narrowFirst": {"type": "boolean"},
-            "responsibilityReviewLines": {"type": "integer", "minimum": 1}
+            "responsibilityReviewLines": {"type": "integer", "minimum": 1},
+            "componentFiles": {
+              "type": "object", "required": ["maxLines"], "additionalProperties": false,
+              "properties": {
+                "maxLines": {"type": "integer", "minimum": 1},
+                "exceptions": {
+                  "type": "object", "additionalProperties": {
+                    "type": "object", "required": ["reason"], "additionalProperties": false,
+                    "properties": {
+                      "reason": {"type": "string", "pattern": "\\S"},
+                      "maxLines": {"type": "integer", "minimum": 1},
+                      "components": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}}
+                    }
+                  }
+                }
+              }
+            }
           },
           "additionalProperties": false
         },
@@ -241,6 +257,7 @@
       "type": "object",
       "properties": {
         "install": {"type": "string", "minLength": 1},
+        "component": {"type": "string", "minLength": 1},
         "dev": {"type": "string", "minLength": 1},
         "build": {"type": "string", "minLength": 1},
         "start": {"type": "string", "minLength": 1},

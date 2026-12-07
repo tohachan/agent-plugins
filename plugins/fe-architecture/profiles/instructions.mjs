@@ -26,6 +26,8 @@ export function agentPolicy(profile) {
     activeSkills.map(skill => '`fe-architecture:' + skill + '`').join(', ') + '.');
   if (modules.has('ui') && profile.settings?.ui?.designGuide) lines.push('Read the relevant section of the design guide at ' + profile.settings.ui.designGuide + ' before changing visual choices.');
   if (modules.has('ui')) lines.push('Use the matching shared UI primitive through its public entry whenever its behavior and accessibility fit.');
+  if (modules.has('ui')) lines.push('Before adding a component, use the UI skill to find and use a matching local generator or template, or create a reusable template from comparable local components and callers.');
+  if (modules.has('ui') && profile.settings?.ui?.componentFiles) lines.push('Keep one top-level component per implementation file and enforce the configured physical line limit and exact-file exceptions.');
   if (modules.has('workflow')) lines.push('For a requested delivery stage use its fe-architecture skill: specify, clarify, plan, tasks, analyze, implement or constitution.');
   if (modules.has('operations')) lines.push('Use the configured runtime, lockfile and verification commands.');
   for (const [name, command] of Object.entries(profile.commands ?? {})) {

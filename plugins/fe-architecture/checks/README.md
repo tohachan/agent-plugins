@@ -2,6 +2,32 @@
 
 Use Node.js 26 and an ESLint 9 flat config. Keep the plugin directory together so the checks can load their sibling profile schema. The project supplies `eslint`, `@eslint/js` and `globals`. TypeScript inputs use `@typescript-eslint/parser`. For a React view, the UI module uses `eslint-plugin-jsx-a11y` and `technologies.view: "react"` enables `eslint-plugin-react-hooks` by default. Override hook checks with `checks.reactHooks`. Explicit non-React views use their own template parser and accessibility checks. Legacy profiles without technology choices retain their previous defaults. Review and lock these dependencies in the consuming project.
 
+## Component files
+
+Enable `ui`, select the React view and set `settings.ui.componentFiles` to enforce one top-level component and a physical line limit. The independent `responsibilityReviewLines` value prompts a review of responsibilities. Imports, comments and blank lines count toward the hard limit. A final newline terminates the last physical line.
+
+```json
+{
+  "maxLines": 200,
+  "exceptions": {
+    "src/shared/ui/menu.tsx": {
+      "components": ["Menu", "MenuTrigger", "MenuContent"],
+      "reason": "The trigger and content share the public menu contract and focus context."
+    }
+  }
+}
+```
+
+Each exception names one exact project-relative file and records its reason. Use `components` to allow just the named parts in a multi-component file. Use `maxLines` on that file only if it also needs a different line budget. The two bounds apply independently. Keep tests, stories and generated fixtures in the profile’s respective fixture or generated patterns.
+
+The adapter inspects module-level declarations in JS, JSX, TS and TSX, including private siblings and default-export renderers with or without a name. It recognizes PascalCase functions that return JSX, text, numbers, null, mapped children or a local constant containing them; typed React functions, React classes and standard `memo`, `forwardRef` and `lazy` wrappers. Aliased imports resolve to their React binding. Types, re-exports and nested callbacks do not add a component declaration. This syntax check cannot infer render behavior hidden behind an arbitrary user-defined factory or an untyped delegated return. Project-specific wrapper and template-language conventions need a matching adapter.
+
+`createLintConfig` includes the rule when the policy applies. Projects with an existing ESLint configuration can run the focused command from the consuming package root, using their installed ESLint and, for TS inputs, TypeScript ESLint parser. The command reads the root profile, ignores inline lint directives from the consumer configuration and returns a failing exit status for violations, unsupported views or missing policy.
+
+```sh
+node "$plugin/checks/components.mjs"
+```
+
 ## Lint configuration
 
 For example, if the project stores the plugin under `tooling/fe-architecture`, create a project-root `eslint.config.mjs` with the following contents.

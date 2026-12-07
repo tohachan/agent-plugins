@@ -30,6 +30,7 @@
       "variantHelper": "cn",
       "iconLibrary": "lucide-react",
       "responsibilityReviewLines": 200,
+      "componentFiles": {"maxLines": 200},
       "formOwnsDraft": true,
       "narrowFirst": true
     },

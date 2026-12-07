@@ -2,6 +2,8 @@
 
 Use this plugin when changing a frontend's public imports, routes, UI, data contracts or verification. Choose the project's active modules in a versioned profile. The twelve skills read that profile in Claude Code and Codex. A consumer can also run the packaged lint and platform checks in its own CI.
 
+For a new component, the UI skill checks the owning package for an applicable generator or template and uses it. A package without one receives a reusable local template derived from its stack, comparable components and their callers. Bind an existing generator with `commands.component`. The optional `settings.ui.componentFiles` policy enforces a physical line limit and one top-level component in supported React source. [Component creation](skills/ui/component-creation.md) · [Executable checks](checks/README.md#component-files)
+
 ## Install and select a profile
 
 Run the installer from a checkout of this marketplace. Start a new agent session after installation.
@@ -38,7 +40,7 @@ node --test plugins/fe-architecture/profiles/profile.test.mjs
 | --- | --- |
 | `architecture` | Ordered layers, slice and service/primitive public entries, ownership and composition. |
 | `typescript` | Strict caller checks, explicit boundary types and reasoned line-scoped exceptions. |
-| `ui` | Named accessible controls, native capability exceptions, keyboard and focus contracts. |
+| `ui` | Discover and use component scaffolds, keep components focused, and exercise public control, keyboard and focus contracts. |
 | `tokens` | Semantic colors, typography and spacing, theme modes and data-derived geometry. |
 | `i18n` | Matching locale resources, accessible copy and language selection. |
 | `routes` | Registered public pages, metadata, navigation, errors and coverage. |
