@@ -29,6 +29,7 @@ A `--local` install loads in place in Claude Code (edits take effect at the next
 
 | Plugin | Version | What it does |
 | --- | --- | --- |
+| [agent-architecture](plugins/agent-architecture/README.md) | 1.2.0 | Installs a self-contained skill into any repository and a routing block in its `AGENTS.md`, then helps place, design and audit agent instructions, skills and knowledge sources. |
 | [backend-architecture](plugins/backend-architecture/README.md) | 0.6.0 | Backend audit (triage by default, `--full` for the scored protocol), design with an assumptions registry and single-area rule lookup: 13 technical areas with opt-in domain review (`--domain on`), calibrated severities and a validated JSON report. |
 | [fe-architecture](plugins/fe-architecture/README.md) | 0.4.0 | Twelve frontend skills for architecture, UI, API contracts, testing, slice documentation and optional workflows, with project-configured checks. |
 | [figma-token-sync](plugins/figma-token-sync/README.md) | 0.7.0 | Compile DTCG tokens, sync local Figma variables and styles, and synchronize profiled Storybook variants with editable Figma components through Desktop Bridge. |
@@ -46,5 +47,6 @@ cd plugins/backend-architecture
 python3 -B scripts/validate_repository.py
 python3 -B -m unittest discover -s scripts -p 'test_*.py'
 cd ../..
+python3 -B -m unittest discover -s plugins/agent-architecture/tests
 scripts/test_install.sh   # install.sh against throwaway CLAUDE_CONFIG_DIR / CODEX_HOME
 ```

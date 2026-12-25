@@ -1,0 +1,36 @@
+{
+  "name": "agent-architecture",
+  "version": "1.2.0",
+  "description": "Install a project skill that tells agents where rules, skills and knowledge belong, route to it from AGENTS.md, and design or audit agent instructions.",
+  "author": {
+    "name": "tohachan"
+  },
+  "homepage": "https://github.com/tohachan/agent-plugins/tree/main/plugins/agent-architecture",
+  "repository": "https://github.com/tohachan/agent-plugins",
+  "license": "MIT",
+  "keywords": [
+    "agents-md",
+    "agent-instructions",
+    "skills",
+    "knowledge",
+    "audit"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Agent Architecture",
+    "shortDescription": "Project skill and AGENTS.md routing for agent instructions",
+    "developerName": "tohachan",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "Set up agent-architecture in this repository.",
+      "Where should this rule live: AGENTS.md, a rule or a skill?",
+      "Audit our agent instructions."
+    ],
+    "websiteURL": "https://github.com/tohachan/agent-plugins"
+  }
+}

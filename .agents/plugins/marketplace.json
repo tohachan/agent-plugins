@@ -6,6 +6,19 @@
   "description": "Agent plugins and skills: each one lives in plugins/<name> and is installed and versioned on its own.",
   "plugins": [
     {
+      "name": "agent-architecture",
+      "source": {
+        "source": "local",
+        "path": "./plugins/agent-architecture"
+      },
+      "policy": {
+        "installation": "AVAILABLE"
+      },
+      "category": "Developer Tools",
+      "description": "Install a project skill that tells agents where rules, skills and knowledge belong, route to it from AGENTS.md, and design or audit agent instructions.",
+      "version": "1.2.0"
+    },
+    {
       "name": "backend-architecture",
       "source": {
         "source": "local",

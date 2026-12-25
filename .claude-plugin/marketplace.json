@@ -9,6 +9,13 @@
   },
   "plugins": [
     {
+      "name": "agent-architecture",
+      "source": "./plugins/agent-architecture",
+      "description": "Install a project skill that tells agents where rules, skills and knowledge belong, route to it from AGENTS.md, and design or audit agent instructions.",
+      "version": "1.2.0",
+      "keywords": ["agents-md", "agent-instructions", "skills", "knowledge", "audit"]
+    },
+    {
       "name": "backend-architecture",
       "source": "./plugins/backend-architecture",
       "description": "Audit defaults to a triage of top risks, a full audit adds coverage inventory and scores, design records assumptions and validation; domain review opt-in.",
